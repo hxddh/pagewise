@@ -204,3 +204,29 @@ describe("questions left without an answer (55.0)", () => {
     expect(said(8_192)).toContain("什么意思？");
   });
 });
+
+describe("the app's own notes (60.0)", () => {
+  const note = (id: string, text: string) => ({ type: "steering-message", id, parts: [{ type: "text", text }] });
+  const text = (t: string) => ({ type: "text", text: t });
+  const start = { type: "step-start" };
+  const answer = (...parts: object[]) => ({ id: "a", role: "assistant", parts }) as unknown as UIMessage;
+  const sent = async (...messages: UIMessage[]) => {
+    const { convertToModelMessages } = await import("ai");
+    return (await convertToModelMessages(prepareHistoryForModel(messages))).map((m) => `${m.role}: ${typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : c.type)).join("")}`);
+  };
+
+  it("are not sent as the reader's words in later turns, and leave the turns alternating", async () => {
+    const missing = note("citation-check:missing:1", "Do not write the answer again.");
+    const action = note("action-check:1", "Nothing was marked.");
+    expect(await sent(user("Fee?"), answer(start, text("5%."), missing), user("And notice?"))).toEqual(["user: Fee?", "assistant: 5%.", "user: And notice?"]);
+    expect(await sent(user("Mark it"), answer(start, text("The fee is 5%. "), action, start, text("Marked.")), user("Next"))).toEqual(["user: Mark it", "assistant: The fee is 5%. Marked.", "user: Next"]);
+    // Nothing else left of it: the two questions are one message, as for any without an answer.
+    expect(await sent(user("Fee?"), answer(start, missing), user("And notice?"))).toHaveLength(1);
+  });
+
+  it("stay in an answer gone on with, and the reader's words in every one", async () => {
+    const check = note("citation-check:1", "These quotes do not hold.");
+    expect((await sent(user("Fee?"), answer(start, text("5%."), check))).at(-1)).toBe("user: These quotes do not hold.");
+    expect(await sent(user("Fee?"), answer(start, text("5%."), note("s1", "And the tax?"), start, text("None.")), user("Next"))).toContain("user: And the tax?");
+  });
+});

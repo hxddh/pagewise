@@ -419,37 +419,56 @@
 .record-matrix-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
+  line-height: 1.5;
 }
 
 .record-matrix-table th,
 .record-matrix-table td {
-  padding: var(--space-md) var(--space-md) var(--space-md) 0;
+  padding: var(--space-md) var(--space-xl) var(--space-md) 0;
   border-bottom: 1px solid var(--border-subtle);
   text-align: left;
   vertical-align: top;
 }
 
 .record-matrix-table th {
+  border-color: var(--border);
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-muted);
 }
 
+.record-matrix-table :is(th, td):last-child {
+  width: 1%;
+  padding-right: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .record-matrix-key {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  width: 32%;
   min-width: 96px;
+
+  & > span {
+    display: block;
+  }
 }
 
-.record-matrix-field {
-  font-weight: 600;
-  color: var(--text);
+/* A cell stays a cell: laid out as a column itself, its rule stepped away from its neighbours' (60.0). */
+.record-matrix-group,
+.record-matrix-verdict {
+  font-size: var(--text-sm);
 }
 
+.record-matrix-group,
+.record-matrix-verdict.tone-none {
+  color: var(--text-muted);
+}
+
+.record-matrix-field,
 .record-matrix-short {
   display: block;
-  margin-bottom: 2px;
+  font-weight: 600;
   color: var(--text);
 }
 

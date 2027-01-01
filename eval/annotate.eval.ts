@@ -21,11 +21,14 @@
  */
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+// @ts-expect-error a script, without types
+import { withPlaces } from "../scripts/pdf-worker.mjs";
+import { placedItems } from "../src/lib/letter-places";
 import { locateQuote } from "../src/lib/quote-locate";
-import { quotedPart } from "../src/lib/quote-rect";
+import { lettersOf, measuredPart, quotedPart, type Letters } from "../src/lib/quote-rect";
 import { PAGEWISE_AUTHOR, readableAnnotations } from "../src/lib/pdf-annotations";
 import { corpusFiles, CORPUS, loadDoc, OUT, ROOT } from "./lib/corpus";
 import { quotesFor } from "./lib/quotes";
@@ -43,8 +46,10 @@ export const ANNOTATE_GATES = { present: 1, covered: 0.97, under: 1.1 };
 
 async function pdfjs() {
   const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const require = createRequire(import.meta.url);
-  lib.GlobalWorkerOptions.workerSrc = require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs");
+  // The worker as the app is built with it (60.0).
+  const worker = join(DIR, "pdf.worker.mjs");
+  writeFileSync(worker, withPlaces(readFileSync(join(PDFJS, "legacy/build/pdf.worker.min.mjs"), "utf8")));
+  lib.GlobalWorkerOptions.workerSrc = pathToFileURL(worker).href;
   return lib;
 }
 
@@ -71,6 +76,13 @@ describe("evidence written into the PDF", () => {
       const doc = loadDoc(file);
       const annotations: Array<Record<string, unknown>> = [];
       const expected = new Map<string, { page: number; quote: string }>();
+      const source = lib.getDocument({ url: file, verbosity: 0, standardFontDataUrl: FONTS, cMapUrl: CMAPS, cMapPacked: true });
+      const pages = new Map<number, Letters>();
+      for (let n = 1; n <= (await source.promise).numPages; n++) {
+        const content = await (await (await source.promise).getPage(n)).getTextContent();
+        pages.set(n, lettersOf(placedItems(content), (box, first, end) => box(first, end)));
+      }
+      await source.destroy();
       for (const q of quotesFor(doc)) {
         if (q.kind === "cell") continue;
         const items = doc.pages.find((p) => p.page === q.page)?.items ?? [];
@@ -80,7 +92,8 @@ describe("evidence written into the PDF", () => {
         annotations.push({
           id,
           page: q.page,
-          rects: outcome.rects.map((r) => quotedPart(r)),
+          // As `quotedParts` has them.
+          rects: outcome.rects.map((r) => measuredPart(r, quotedPart(r), pages.get(q.page)!) ?? quotedPart(r)),
           frame: "pdf",
           contents: `claim ${id}`,
           // Both authors the app writes: a finding's, and a reader's mark ("Reader · PageWise"). Read back,

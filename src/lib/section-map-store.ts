@@ -8,7 +8,7 @@
  * never the reader's work — so a store that cannot be read is answered with
  * "no map", and Settings' "Clear cached page text" clears it too.
  */
-import { createAtomicStore } from "./atomic-store";
+import { createAtomicStore, deleteStoreFiles, writeAnew } from "./atomic-store";
 import { createStoreRuntime } from "./json-store";
 import { memoryOnly } from "./memory-only";
 import { migrateStored, preserveNewer, type Migration } from "./store-migrate";
@@ -30,6 +30,8 @@ interface StoredMap {
 }
 
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
+/** A damaged file is begun again (60.0): until it was, no map was ever kept. */
+const locked = <T>(fn: () => Promise<T>): Promise<T> => runtime.withStoreLock(() => writeAnew(STORE_PATH, runtime, fn));
 /** Maps of documents opened this session, by path, with the snapshot each was made from. */
 interface HeldMap {
   identity?: string;
@@ -117,7 +119,7 @@ function hold(path: string, identity: string | undefined, stamp: string | undefi
 /** Read the stored map for a document into memory; null when there is none. */
 export async function loadSectionMap(path: string, identity?: string, stamp?: string): Promise<MappedSection[] | null> {
   try {
-    const { maps } = await runtime.withStoreLock(read);
+    const { maps } = await locked(read);
     const found = maps.find((m) => matches(m, path, identity, stamp));
     if (found) {
       hold(path, identity, stamp, found.sections);
@@ -149,13 +151,13 @@ export async function saveSectionMap(
   if (!memoryOnly(path)) await write(path, identity, stamp, sections).catch(() => {});
 }
 
-export const storedMaps = async () => (await runtime.withStoreLock(read)).maps;
+export const storedMaps = async () => (await locked(read)).maps;
 
 export const forgetStoredMap = (path: string, identity?: string) => write(path, identity, undefined);
 
 /** `sections` in place of what is stored for the document; without them, nothing. */
 async function write(path: string, identity: string | undefined, stamp: string | undefined, sections?: MappedSection[]): Promise<void> {
-  await runtime.withStoreLock(async () => {
+  await locked(async () => {
     const { maps, newer } = await read();
     if (newer) return;
     const others = maps.filter((m) => !matches(m, path, identity, stamp) && m.path !== path).sort((a, b) => b.savedAt - a.savedAt);
@@ -173,7 +175,7 @@ async function write(path: string, identity: string | undefined, stamp: string |
 /** How many maps are stored (Settings' cached page text row). */
 export async function getSectionMapCount(): Promise<number> {
   try {
-    return (await runtime.withStoreLock(read)).maps.length;
+    return (await locked(read)).maps.length;
   } catch {
     return 0;
   }
@@ -191,15 +193,13 @@ export async function clearSectionMaps(): Promise<void> {
   byPath.clear();
   for (const fn of clearListeners) fn();
   notify();
-  await runtime.withStoreLock(async () => {
-    try {
-      const s = await runtime.store();
-      await s.set(KEY, { version: VERSION, maps: [] });
-      await s.save();
-    } catch {
-      // Nothing actionable.
-    }
-  });
+  // When it fails there is nothing to do about it.
+  await locked(async () => {
+    const s = await runtime.store();
+    await s.set(KEY, { version: VERSION, maps: [] });
+    await s.save();
+  }).catch(() => {});
+  await deleteStoreFiles([`${STORE_PATH}.damaged`]).catch(() => {});
 }
 
 /** A closed document's map leaves memory; the stored copy stays. */

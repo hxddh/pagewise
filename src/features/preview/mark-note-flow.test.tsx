@@ -16,7 +16,7 @@ const store = vi.hoisted(() => ({
   removeMark: vi.fn(),
 }));
 vi.mock("../../lib/mark-store", () => ({
-  MAX_NOTE_TEXT: 2000,
+  MAX_NOTE_TEXT: 8000,
   getMarks: () => store.marks,
   setMarkNote: store.setMarkNote,
   noteEditDone: () => {},
@@ -44,9 +44,9 @@ afterEach(() => {
   store.removeMark.mockReset();
 });
 
-function openFreshMark() {
+function openFreshMark(writeNoteOf: string | null = "m1", note = "") {
   // A mark with no note, selected (clicked, or N after Mark) so its card is open.
-  store.marks = [{ id: "m1", page: 2, rects: [{ x: 100, y: 100, width: 50, height: 10 }], text: "the passage", note: "", createdAt: 1, stamp: "s" }];
+  store.marks = [{ id: "m1", page: 2, rects: [{ x: 100, y: 100, width: 50, height: 10 }], text: "the passage", note, createdAt: 1, stamp: "s" }];
   const onCloseMark = vi.fn();
   const view = render(
     <PageGutter
@@ -58,6 +58,7 @@ function openFreshMark() {
       citations={null}
       totalPages={3}
       selectedMarkId="m1"
+      writeNoteOf={writeNoteOf}
       onSelectMark={() => {}}
       onCloseMark={onCloseMark}
     />,
@@ -80,6 +81,17 @@ describe("a selected mark's note (v32; opened on select since v34)", () => {
     fireEvent.change(input, { target: { value: "check against table 3" } });
     fireEvent.blur(input);
     expect(store.setMarkNote).toHaveBeenLastCalledWith("/doc.pdf", "m1", "check against table 3");
+  });
+
+  it("says so in place when a paste does not fit, and only then (60.0)", () => {
+    openFreshMark();
+    const input = document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!;
+    expect(input.maxLength).toBe(8_000);
+    fireEvent.change(input, { target: { value: "y".repeat(7_000) } });
+    expect(document.querySelector("[role=status]")).toBeNull();
+    // What the browser leaves of a longer one.
+    fireEvent.change(input, { target: { value: "y".repeat(8_000) } });
+    expect(document.querySelector("[role=status]")?.textContent).toBe("marks.noteFull");
   });
 
   it("Escape leaves a plain mark: the card closes, nothing is deleted", () => {
@@ -185,5 +197,49 @@ describe("a note is saved while it is typed (56.0)", () => {
     fireEvent.change(input, { target: { value: "one" } });
     expect(input.style.height).toBe("20px");
     tall.mockRestore();
+  });
+});
+
+describe("a mark picked (60.0)", () => {
+  const bar = () => document.querySelector<HTMLElement>(".mark-bar")!;
+
+  it("has its actions in one row, and its note's box once it is wanted", async () => {
+    openFreshMark(null);
+    expect(document.querySelector(".gutter-mark-input")).toBeNull();
+    fireEvent.click([...bar().querySelectorAll("button")].find((b) => b.textContent === "marks.note")!);
+    const input = document.querySelector(".gutter-mark-input");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  });
+
+  it("goes with Delete or Backspace, and opens its note with N, wherever in the row the keys are", () => {
+    for (const key of ["Delete", "Backspace"]) {
+      store.removeMark.mockReset();
+      const { onCloseMark, view } = openFreshMark(null);
+      fireEvent.keyDown(bar().querySelector("button")!, { key });
+      expect(store.removeMark).toHaveBeenCalledWith("/doc.pdf", "m1");
+      expect(onCloseMark).toHaveBeenCalled();
+      view.unmount();
+    }
+    openFreshMark(null);
+    fireEvent.keyDown(bar().querySelector("button")!, { key: "n" });
+    expect(document.querySelector(".gutter-mark-input")).not.toBeNull();
+  });
+
+  it("has the keys in its row when it has a note, so that Delete is the mark's", async () => {
+    openFreshMark(null, "mine");
+    expect(document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!.value).toBe("mine");
+    await waitFor(() => expect(bar().contains(document.activeElement)).toBe(true));
+  });
+
+  it("keeps Delete for the note's words in its box", () => {
+    openFreshMark();
+    fireEvent.keyDown(document.querySelector(".gutter-mark-input")!, { key: "Backspace" });
+    expect(store.removeMark).not.toHaveBeenCalled();
+  });
+
+  it("walks its row with Tab, which closed it, and the page does not take its clicks", () => {
+    const { onCloseMark } = openFreshMark(null);
+    fireEvent.keyDown(bar().querySelector("button")!, { key: "Tab" });
+    expect(onCloseMark).not.toHaveBeenCalled();
   });
 });

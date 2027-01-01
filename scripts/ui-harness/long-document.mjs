@@ -197,12 +197,31 @@ export async function longDocumentChecks(browser, url) {
     };
   });
 
-  // A toast that does come stands over the ask bar, not on it: here, the way back from a followed reference.
+  // A followed reference: the way back is in the toolbar, and no toast says it over the outline (60.0).
   await p.setViewportSize({ width: 900, height: 700 });
   if (await p.locator(".thumb-list").isVisible()) await p.keyboard.press("Control+b");
   await p.waitForTimeout(800);
   await p.locator(".pdf-link").last().evaluate((link) => link.click());
+  const back = p.getByRole("button", { name: /^返回第 \d+ 页$/ });
+  await back.waitFor();
+  await p.waitForTimeout(500);
+  m.followed = { toasts: await p.locator(".toast-viewport .status-line-toast").count() };
+  await back.click();
+  await p.waitForTimeout(700);
+
+  // A toast that does come stands over the ask bar, not on it: here, of a mark removed.
+  const words = await p.evaluate(wordsOnScreen, phrase);
+  await p.mouse.move(words.left + 1, words.y);
+  await p.mouse.down();
+  await p.mouse.move(words.right - 1, words.y, { steps: 8 });
+  await p.mouse.up();
+  await p.getByRole("button", { name: "留存", exact: true }).click();
+  await p.locator(".pdf-mark").first().waitFor({ state: "attached" });
+  await p.mouse.click((words.left + words.right) / 2, words.y);
+  await p.locator(".mark-bar").waitFor();
+  await p.keyboard.press("Delete");
   await p.waitForSelector(".toast-viewport .status-line-toast");
+  m.marksLeft = await p.locator(".pdf-mark").count();
   await p.locator(".margin-ask-input").focus(); // the bar at its full width, as it is after opening
   await p.waitForTimeout(500);
   m.toastGap = await p.evaluate(() => {
@@ -225,6 +244,8 @@ export async function longDocumentChecks(browser, url) {
       "long document: Fit page shows a whole page, and Page Down, j and k keep to whole pages":
         m.whole.every((w, i) => w.page === m.wholeWanted[i] && Math.abs(w.top - 16) <= 1),
       "long document: opening says nothing the header does not": m.toastOnOpen === 0,
+      "long document: a followed reference has its way back in the toolbar, and no toast": m.followed.toasts === 0,
+      "long document: Delete removes a picked mark": m.marksLeft === 0,
       "long document: a toast keeps clear of the ask bar": m.toastGap >= 0,
       "long document: the header's words keep their tails": m.cutWords.length === 2 && m.cutWords.every((d) => d <= 0),
       "long document: the ring round the page is for a reader who tabbed there": m.ringAfterKey === "none" && m.ringAfterTab !== "none",

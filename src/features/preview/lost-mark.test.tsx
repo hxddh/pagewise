@@ -79,6 +79,7 @@ function mount(doc: LoadedDocument = PDF) {
   const view = render(pane(null));
   const press = (at: Element, init: PointerEventInit = {}) => act(() => void fireEvent.pointerDown(at, { button: 0, ...init }));
   return {
+    view,
     picked,
     press,
     layer,
@@ -182,5 +183,30 @@ describe("a lost mark put back by hand (56.0)", () => {
     pane.select();
     await pane.keep();
     expect(getMarks("/a.pdf").map((x) => x.text)).toEqual(["Revenue fell", "Revenue declined"]);
+  });
+});
+
+describe("a mark's own right-click menu (60.0)", () => {
+  it("recolours it, opens its note, and takes it off with a way back", async () => {
+    const m = addMark("/a.pdf", { page: 1, rects: [{ x: 1, y: 1, width: 50, height: 10 }], text: "Revenue fell", note: "", color: "green", stamp: "s2" })!;
+    const { view, picked } = mount();
+    const wrap = view.container.querySelector(".preview-canvas-wrap")!;
+    const spot = wrap.appendChild(document.createElement("div"));
+    spot.dataset.markId = m.id;
+    popup.items = [];
+    await act(async () => void fireEvent.contextMenu(spot, { clientX: 40, clientY: 40 }));
+    const ids = popup.items.map((i) => i.label);
+    expect(ids).toContain("marks.note");
+    expect(ids).not.toContain("commands.searchDoc");
+    const run = (find: (i: (typeof popup.items)[number]) => boolean) => act(async () => popup.items.find(find)!.run());
+    await run((i) => i.label === "marks.note");
+    expect(picked).toHaveBeenLastCalledWith(m.id);
+    await run((i) => /blue/i.test(`${i.id} ${i.label}`));
+    expect(getMarks("/a.pdf")[0]!.color).toBe("blue");
+    await run((i) => /delete/i.test(`${i.id} ${i.label}`));
+    expect(getMarks("/a.pdf")).toEqual([]);
+    const undo = toast.show.mock.calls.at(-1)![2] as { onClick: () => void };
+    act(() => undo.onClick());
+    expect(getMarks("/a.pdf").map((x) => x.id)).toEqual([m.id]);
   });
 });

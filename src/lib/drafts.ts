@@ -24,6 +24,8 @@ interface StoredDrafts {
   identity?: string;
   /** By `slot`. */
   text: Record<string, string>;
+  /** They came from the same file on a drive that was away (60.0): kept when empty, or each start would bring what was sent since again. */
+  taken?: true;
 }
 
 const runtime = createStoreRuntime(() => createAtomicStore(DRAFTS_FILE));
@@ -34,6 +36,7 @@ const read = new Set<string>();
 const dirty = new Set<string>();
 /** Where the words of a document renamed while it was open went. */
 const moved = new Map<string, string>();
+const taken = new Set<string>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let failures = 0;
@@ -95,7 +98,13 @@ async function storedDrafts(): Promise<StoredDrafts[]> {
 
 /** Bring a document's drafts into memory, from where it was before it was renamed too. Once per document. */
 export async function loadDrafts(path: string, identity?: string): Promise<void> {
+  // Saved again while it was open: by its new content it is found after a rename (60.0).
+  const before = identities.get(path);
   if (identity) identities.set(path, identity);
+  if (identity && before !== identity && texts.has(path)) {
+    dirty.add(path);
+    schedule(WRITE_MS);
+  }
   // Renamed back to a name it had before in this session: what it has is under the other one (59.0).
   const back = moved.delete(path);
   if (read.has(path) && !back) return;
@@ -110,13 +119,26 @@ export async function loadDrafts(path: string, identity?: string): Promise<void>
         docs.set(p, { path: p, identity: identities.get(p) ?? docs.get(p)?.identity, text: texts.get(p) ?? {} });
       }
       let found = back ? undefined : docs.get(path);
+      if (found && identity && found.identity !== identity) {
+        dirty.add(path);
+        schedule(WRITE_MS);
+      }
       if (!found && identity) {
         for (const d of docs.values()) {
-          if (d.path === path || d.identity !== identity || (await stillThere(d.path, undefined, path))) continue;
+          if (d.path === path || d.identity !== identity) continue;
+          if (await stillThere(d.path, undefined, path)) {
+            if (found || (await stillThere(d.path, identity))) continue;
+            found = d;
+            taken.add(path);
+            dirty.add(path);
+            schedule(WRITE_MS);
+            continue;
+          }
           found = d;
           read.add(d.path);
           moved.set(d.path, path);
           texts.delete(d.path);
+          taken.delete(path);
           dirty.add(d.path).add(path);
           schedule(WRITE_MS);
           break;
@@ -137,7 +159,8 @@ async function write(paths: readonly string[]): Promise<void> {
     if (!read.has(path)) take(path, docs.get(path)?.text);
     const text = Object.fromEntries(Object.entries(texts.get(path) ?? {}).filter(([key, t]) => worthKeeping(key, t)));
     const identity = identities.get(path) ?? docs.get(path)?.identity;
-    if (Object.keys(text).length > 0) docs.set(path, { path, ...(identity ? { identity } : {}), text });
+    const copied = taken.has(path) || docs.get(path)?.taken;
+    if (Object.keys(text).length > 0 || copied) docs.set(path, { path, ...(identity ? { identity } : {}), text, ...(copied ? { taken: true } : {}) });
     else docs.delete(path);
   }
   const store = await runtime.store();
@@ -239,7 +262,7 @@ export function __resetDraftsForTests(): void {
   timer = null;
   failures = 0;
   writing = Promise.resolve();
-  for (const state of [texts, identities, read, dirty, moved]) state.clear();
+  for (const state of [texts, identities, read, dirty, moved, taken]) state.clear();
   listeners.clear();
   runtime.resetStore();
 }

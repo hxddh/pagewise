@@ -50,7 +50,8 @@ import { pdfRectToBox, quoteBoxes, topLeftRectToBox, type HighlightBox } from ".
 import { sidebarTabState } from "./sidebar-tabs";
 import { observeSettled } from "../../lib/pane-slide";
 import { SIDEBAR_PANEL_IDS } from "../../lib/panel-ids";
-import { addMark, getMarks, putMarkBack, type NewMark } from "../../lib/mark-store";
+import { addMark, getMarks, MARK_COLORS, putMarkBack, setMarkColor, type Mark, type NewMark } from "../../lib/mark-store";
+import { takeMarkOff } from "../../lib/mark-removal";
 import { getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
@@ -638,6 +639,18 @@ function PreviewPaneInner({
   // its margin dot), or press N straight after marking. An image has no page
   // gutter, so there N has nothing to open. (v32 opened the card on every Mark.)
   const lastMarkRef = useRef<string | null>(null);
+  /** The mark opened to write its note, not only picked. */
+  const [writeNoteOf, setWriteNoteOf] = useState<string | null>(null);
+  const openNote = useCallback(
+    (id: string) => {
+      setWriteNoteOf(id);
+      onSelectMark?.(id);
+    },
+    [onSelectMark],
+  );
+  useEffect(() => {
+    if (!selectedMarkId) setWriteNoteOf(null);
+  }, [selectedMarkId]);
   const createSelectionMarks = useCallback(
     (chosen: AskSelection | null = askSel, withNote = false) => {
       if (!chosen) return;
@@ -667,7 +680,8 @@ function PreviewPaneInner({
           }
           // A lost mark was open: these are its words here, and it keeps its note and colour (56.0).
           if (lost && putMarkBack(doc.path, lost, inputs)) {
-            onSelectMark?.(withNote ? lost : null);
+            if (withNote) openNote(lost);
+            else onSelectMark?.(null);
             if (doc.kind === "pdf" && !withNote) lastMarkRef.current = lost;
             return;
           }
@@ -679,7 +693,7 @@ function PreviewPaneInner({
             }
             if (!firstCreatedId) firstCreatedId = mark.id;
           }
-          if (withNote && firstCreatedId) onSelectMark?.(firstCreatedId);
+          if (withNote && firstCreatedId) openNote(firstCreatedId);
           else if (doc.kind === "pdf" && firstCreatedId) lastMarkRef.current = firstCreatedId;
         } catch {
           // Nothing to place the mark against; leaving the page unmarked is
@@ -687,7 +701,7 @@ function PreviewPaneInner({
         }
       })();
     },
-    [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, lostMarkId, onSelectMark, showToast, t],
+    [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, lostMarkId, onSelectMark, openNote, showToast, t],
   );
 
   /** Keep a box drawn on the page; the lost mark that was open goes into it (57.0). Its id, or null when there is no room. */
@@ -725,11 +739,11 @@ function PreviewPaneInner({
       e.preventDefault();
       // Scrolled away since: its page first, or the note opens where the reader is not (55.0).
       if (mark.page !== page) jumpWithHistory(mark.page);
-      onSelectMark?.(mark.id);
+      openNote(mark.id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [askSel, createSelectionMarks, doc.kind, doc.path, page, jumpWithHistory, onSelectMark]);
+  }, [askSel, createSelectionMarks, doc.kind, doc.path, page, jumpWithHistory, openNote]);
 
   // `adopt`: the ask box took the caret with words selected (55.0). They go over the question at once, as the
   // reader may already be typing, and the caret is left where it is.
@@ -877,20 +891,8 @@ function PreviewPaneInner({
     if (askSel) setPendingRegion(null);
   }, [askSel]);
 
-  const handleLinkJump = useCallback(
-    (spot: JumpSpot) => {
-      const previousPage = page;
-      void jumpToSpot(spot);
-      if (spot.page === previousPage) return;
-      showToast(t("toast.jumpedToPage", { page: spot.page }), "default", {
-        label: t("toast.backToPage", { page: previousPage }),
-        onClick: () => {
-          if (!viewer.goBack()) onPageChange(previousPage);
-        },
-      });
-    },
-    [page, jumpToSpot, viewer, onPageChange, showToast, t],
-  );
+  // Silent (60.0): the toolbar has the way back, and a notice of it outlived the next move and covered the outline.
+  const handleLinkJump = useCallback((spot: JumpSpot) => void jumpToSpot(spot), [jumpToSpot]);
 
   // A page with no text of its own indexes itself, and on a scan that is a billed vision call: an
   // unsettled page number would spend one on every page scrolled *past*. The page read is the one
@@ -1063,6 +1065,7 @@ function PreviewPaneInner({
           revision={markRevision}
           selectedId={selectedMarkId ?? lostMarkId}
           onSelect={(id) => onSelectMark?.(id)}
+          onRemove={(mark) => takeMarkOff(doc.path, mark, t, showToast)}
         />
         <FindingLayer
           path={doc.path}
@@ -1105,6 +1108,8 @@ function PreviewPaneInner({
       handleLinkJump,
       handleSearchFocusBox,
       keepRegion,
+      showToast,
+      t,
     ],
   );
 
@@ -1130,6 +1135,7 @@ function PreviewPaneInner({
           notes={notes}
           totalPages={totalPages}
           selectedMarkId={selectedMarkId}
+          writeNoteOf={writeNoteOf}
           currentStamp={doc.stamp ?? ""}
           onCloseMark={() => onSelectMark?.(null)}
           onFollowUp={onAskAboutSelection}
@@ -1254,13 +1260,29 @@ function PreviewPaneInner({
   // The page's right-click menu (v34; the system's own since 47.0, `native-popup-menu.ts`):
   // the selection's actions on selected words, the page's own on the page. The selection
   // is taken when the menu opens, so the menu taking focus cannot lose it.
+  /** What can be done with the mark under the pointer, as in its bar (60.0). */
+  const markItems = (mark: Mark): PopupMenuItem[] => [
+    ...MARK_COLORS.filter((color) => color !== (mark.color ?? "yellow")).map((color) => ({
+      id: color,
+      label: t(`marks.color.${color}`),
+      run: () => setMarkColor(doc.path, mark.id, color),
+    })),
+    ...(doc.kind === "pdf" ? [{ id: "note", label: t("marks.note"), run: () => openNote(mark.id) }] : []),
+    ...(mark.text ? [{ id: "copy", label: t("agent.copy"), run: () => void navigator.clipboard.writeText(joinBrokenWords(mark.text)).catch(() => showToast(t("toast.copyFailed"), "error")) }] : []),
+    { id: "delete", label: t("marks.delete"), run: () => takeMarkOff(doc.path, mark, t, showToast) },
+  ];
+
   const [fallbackMenu, setFallbackMenu] = useState<FallbackMenu | null>(null);
   const openContextMenu = (e: React.MouseEvent) => {
     if (e.shiftKey) return; // Shift+right-click: the webview's own menu, as an escape hatch.
     if ((e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable], .gutter-note, .margin-ask-stack")) return;
     e.preventDefault();
     const sel = askSel;
-    const items: PopupMenuItem[] = sel
+    const markId = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-mark-id]")?.dataset.markId;
+    const mark = !sel && markId ? getMarks(doc.path).find((m) => m.id === markId) : undefined;
+    const items: PopupMenuItem[] = mark
+      ? markItems(mark)
+      : sel
       ? [
           ...(onAskAboutSelection ? [{ id: "ask", label: t("preview.askAboutSelection"), run: () => askAboutSelection(sel) }] : []),
           { id: "mark", label: t("marks.markSelection"), run: () => createSelectionMarks(sel) },

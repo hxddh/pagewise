@@ -78,6 +78,12 @@ describe("mark-store", () => {
     expect(mark!.note).toHaveLength(MAX_NOTE_TEXT);
   });
 
+  it("keeps a note of 8,000 characters whole (60.0)", () => {
+    const note = "y".repeat(8_000);
+    setMarkNote(PATH, add(1)!.id, note);
+    expect(getMarks(PATH)[0]!.note).toBe(note);
+  });
+
   it("stops at the per-document cap instead of growing without bound", () => {
     for (let i = 0; i < MAX_MARKS_PER_DOC; i++) add(1);
     expect(getMarks(PATH)).toHaveLength(MAX_MARKS_PER_DOC);

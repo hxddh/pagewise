@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const baked = vi.hoisted(() => ({ hidden: [] as string[][] }));
+const laid = vi.hoisted(() => ({ content: null as unknown }));
 vi.mock("./pdf", () => ({
+  pageTextContent: async () => laid.content,
   getPageGeometry: async () => ({ view: [0, 0, 612, 792] }),
   hideBakedAnnotations: async (_path: string, ids: string[]) => void baked.hidden.push([...ids]),
 }));
@@ -183,12 +185,15 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     expect(await restoreEvidence(PATH)).toBe(0);
   });
 
-  it("knows a finding over its words, and over their whole line from a copy made before 55.0", async () => {
+  it("knows a finding over its words, by estimate from a copy made before 60.0, and over their whole line from one before 55.0", async () => {
     const line = anchored.rect;
     const text = "Notice goes by courier to the address above";
     const from = text.indexOf("by courier");
     const rect: QuoteRect = { ...line, part: { text, from, to: from + 10 } };
     anchored.rect = rect;
+    // A justified line: the words are 45 to 65 hundredths along, further than the estimate has them.
+    const at = [...text, ""].map((_, i) => (i < 12 ? i * 100 : i <= 22 ? 4500 + (i - 12) * 200 : 6500 + Math.round(((i - 22) * 3500) / (text.length - 22))));
+    laid.content = { items: [{ str: text, dir: "ltr", transform: [12, 0, 0, 12, 72, 700], width: 228, height: 12, fontName: "f", hasEOL: true, at }], styles: {}, lang: null };
     try {
       openExport();
       await loadMarks(PATH, "sha:copy", "s1");
@@ -199,12 +204,13 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
         const [x, to] = [r.x, r.x + r.width];
         return { ...RAW[0], id, titleObj: { str: "PageWise" }, contentsObj, rect: [x, 700, to, 712], quadPoints: [{ x, y: 712 }, { x: to, y: 712 }, { x, y: 700 }, { x: to, y: 700 }] };
       };
-      const raw = [over("30R", line), over("31R", quotedPart(rect))];
+      const raw = [over("30R", line), over("31R", quotedPart(rect)), over("32R", { x: 72 + 228 * 0.45, width: 228 * 0.2 })];
       docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations(raw, 3, { includePageWise: true }) });
       expect(await restoreEvidence(PATH)).toBe(0);
       expect(getMarks(PATH)).toEqual([]);
     } finally {
       anchored.rect = line;
+      laid.content = null;
     }
   });
 

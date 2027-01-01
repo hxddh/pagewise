@@ -251,7 +251,13 @@ pub async fn store_write_cmd(app: AppHandle, name: String, contents: String) -> 
 /// file under `chats/` (three generations each, beside it). Deleting a
 /// conversation deletes its backups with it (`store_delete_cmd`), so a
 /// conversation the reader removed does not live on.
-pub const BACKED_UP: [&str; 3] = ["marks.json", "findings.json", "pagewise-v3-chats.json"];
+/// What the reader wrote about themselves, and their checklists, since 60.0.
+pub const BACKED_UP: [&str; 4] = [
+    "marks.json",
+    "findings.json",
+    "pagewise-v3-chats.json",
+    "reader-context.json",
+];
 const BACKUP_GENERATIONS: usize = 5;
 const CHAT_BACKUP_GENERATIONS: usize = 3;
 const BACKUP_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
@@ -278,12 +284,13 @@ pub(crate) fn is_backup_name(name: &str) -> bool {
     stem.split('.').skip(1).any(|part| part == "bak")
 }
 
-/// Only side files: the root store files themselves are replaced by a write, never removed.
+/// Side files, and damaged copies of a cache: the root store files themselves are replaced by a write, never removed.
 fn is_removable(name: &str) -> bool {
-    [BODIES_DIR, CHATS_DIR]
-        .iter()
-        .any(|d| name.starts_with(&format!("{d}/")))
-        && store_file_name(name).is_some()
+    damaged_cache(name).is_some()
+        || [BODIES_DIR, CHATS_DIR]
+            .iter()
+            .any(|d| name.starts_with(&format!("{d}/")))
+            && store_file_name(name).is_some()
 }
 
 /// Generation 0 is `<stem>.bak.json`, the newest; generation n is `<stem>.bak.<n>.json`.
@@ -465,10 +472,15 @@ fn remove_side_file(path: &Path) -> Result<(), String> {
     let backups = if chat { CHAT_BACKUP_GENERATIONS } else { 0 };
     let copies = (0..backups).map(|generation| backup_path(path, generation));
     // The file itself last: while a copy of it is left, it is still there to be removed again (59.0).
-    for file in copies
-        .chain(damaged_paths(path))
-        .chain([path.to_path_buf()])
-    {
+    remove_all(
+        copies
+            .chain(damaged_paths(path))
+            .chain([path.to_path_buf()]),
+    )
+}
+
+fn remove_all(files: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
+    for file in files {
         match std::fs::remove_file(&file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 return Err(format!("Failed to delete {}: {e}", file.display()));
@@ -526,9 +538,26 @@ pub async fn store_restore_cmd(app: AppHandle, name: String) -> Result<bool, Str
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
-/// The stores begun again when damaged: choices the reader can make again, and unfinished words. Every other
-/// one is left as it is, for its backup or for the reader.
-const BEGUN_AGAIN: [&str; 3] = ["preferences.json", "models.json", "drafts.json"];
+/// Text read from documents, kept to spare reading it again.
+const CACHES: [&str; 2] = ["index-cache.json", "section-maps.json"];
+
+/// The stores begun again when damaged: choices the reader can make again, unfinished words, and since 60.0 what is
+/// made again by reading. Every other one is left as it is, for its backup or for the reader.
+const BEGUN_AGAIN: [&str; 6] = [
+    "preferences.json",
+    "models.json",
+    "drafts.json",
+    "recent.json",
+    CACHES[0],
+    CACHES[1],
+];
+
+/// `index-cache.json.damaged` names every damaged copy of `index-cache.json`: one may hold text of an encrypted
+/// document from before 59.0, and nothing can take only that out of it.
+fn damaged_cache(name: &str) -> Option<&str> {
+    name.strip_suffix(".damaged")
+        .filter(|store| CACHES.contains(store))
+}
 
 /// Those, and a conversation of which no backup is good: the next question is written under its name.
 fn may_set_aside(name: &str) -> bool {
@@ -614,7 +643,7 @@ pub async fn store_list_cmd(app: AppHandle, dir: String) -> Result<Vec<String>, 
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
-/// Delete named files from a side directory. Missing ones are not an error.
+/// Delete named files from a side directory, or the damaged copies of a cache. Missing ones are not an error.
 #[tauri::command]
 pub async fn store_delete_cmd(app: AppHandle, names: Vec<String>) -> Result<(), String> {
     let paths = names
@@ -623,17 +652,24 @@ pub async fn store_delete_cmd(app: AppHandle, names: Vec<String>) -> Result<(), 
             if !is_removable(name) {
                 return Err("Invalid store file name".to_string());
             }
-            store_path(&app, name)
+            match damaged_cache(name) {
+                Some(store) => Ok((store_path(&app, store)?, true)),
+                None => Ok((store_path(&app, name)?, false)),
+            }
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, String>>()?;
     tauri::async_runtime::spawn_blocking(move || {
-        for path in paths {
+        for (path, only_damaged) in paths {
             let file_lock = lock_for_store_path(&path);
             let _guard = match file_lock.lock() {
                 Ok(g) => g,
                 Err(p) => p.into_inner(),
             };
-            remove_side_file(&path)?;
+            if only_damaged {
+                remove_all(damaged_paths(&path))?;
+            } else {
+                remove_side_file(&path)?;
+            }
         }
         Ok(())
     })
@@ -720,6 +756,9 @@ mod tests {
         std::fs::write(&path, "{\"app\":{}}").unwrap();
         assert!(set_aside(&path).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"app\":{}}");
+        // What `index-cache.json.damaged` names: the copies, all of them, and not the file.
+        remove_all(damaged_paths(&path)).unwrap();
+        assert!(path.exists() && !damaged_paths(&path).iter().any(|p| p.exists()));
         // A conversation is a list.
         std::fs::create_dir_all(dir.join(CHATS_DIR)).unwrap();
         let chat = dir.join(CHATS_DIR).join("00000000.json");

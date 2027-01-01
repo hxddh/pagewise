@@ -1,6 +1,7 @@
 /**
  * Nothing the reader wrote is lost (59.0): every store that keeps something for a document, on a disk that is slow
- * and at times refuses to write, with documents left, renamed, copied and read again at any moment.
+ * and at times refuses to write, or for a moment to read, with documents left, renamed, copied and read again at any
+ * moment, saved again in place, set aside for a new version, or away with their drive, and the app quit (60.0).
  *
  * Each run is made from its number: a failure names it, and it goes the same way again.
  */
@@ -26,7 +27,7 @@ vi.mock("./invoke-cmd", () => ({
 const RUNS = 100;
 const STEPS = 30;
 const disk = useMemoryStoreBackend();
-const { write } = disk;
+const { read: readFile, write } = disk;
 const realTimeout = setTimeout;
 
 /** A run's own chance: mulberry32. */
@@ -44,6 +45,7 @@ function chance(seed: number) {
 /** What the reader wrote for one document, and where its file is. */
 interface Written {
   identity: string;
+  stamp: string;
   path: string;
   mark: string;
   note: string;
@@ -63,6 +65,7 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   vi.useRealTimers();
   disk.write = write;
+  disk.read = readFile;
 });
 
 function restart(): void {
@@ -89,10 +92,10 @@ async function settled<T>(work: Promise<T>): Promise<T> {
 }
 
 async function read(d: Written) {
-  await Promise.all([loadMarks(d.path, d.identity, "s"), loadFindings(d.path, d.identity, "s"), loadDrafts(d.path, d.identity)]);
+  await Promise.all([loadMarks(d.path, d.identity, d.stamp), loadFindings(d.path, d.identity, d.stamp), loadDrafts(d.path, d.identity)]);
   const messages = (await loadChat(d.path, d.identity)).map((m) => m.id);
   const place = await placeOf(d.path, d.identity);
-  const pages = await loadIndexedPages(d.path, "s", d.identity);
+  const pages = await loadIndexedPages(d.path, d.stamp, d.identity);
   return { messages, page: place?.lastPage, pages: pages.map((p) => [p.page, p.text] as [number, string]).sort(([a], [b]) => a - b) };
 }
 
@@ -109,6 +112,14 @@ async function run(seed: number, refuses: boolean): Promise<void> {
   restart();
   disk.reset();
   let calm = false;
+  let unreadable = 0;
+  disk.read = async (name) => {
+    if (!calm && unreadable > 0) {
+      unreadable -= 1;
+      throw new Error("in use");
+    }
+    return readFile(name);
+  };
   disk.write = async (name, text) => {
     if (!calm) await new Promise((resolve) => setTimeout(resolve, of([0, 5, 20, 60, 150, 600])));
     if (!calm && refuses && next() < 0.2) throw new Error("disk full");
@@ -129,8 +140,8 @@ async function run(seed: number, refuses: boolean): Promise<void> {
   const progress = (d: Written) => void updateRecentProgress(d.path, { lastPage: d.page, identity: d.identity }).catch(() => []);
 
   const documents: Written[] = [];
-  for (const name of ["a", "b"]) {
-    const d: Written = { identity: `fnv1a64:${name}:${seed}`, path: `/w/${name}.pdf`, note: words("note"), claim: words("claim"), body: words("body"), ask: words("ask"), messages: [words("said")], page: 2, pages: new Map(), mark: "", conclusion: "", answer: "" };
+  for (const [name, folder] of [["a", "/w"], ["b", "/Volumes/B"]] as const) {
+    const d: Written = { identity: `fnv1a64:${name}:${seed}`, stamp: "s", path: `${folder}/${name}.pdf`, note: words("note"), claim: words("claim"), body: words("body"), ask: words("ask"), messages: [words("said")], page: 2, pages: new Map(), mark: "", conclusion: "", answer: "" };
     files.put(d.path, d.identity);
     documents.push(d);
     await settled(visit(d));
@@ -142,22 +153,43 @@ async function run(seed: number, refuses: boolean): Promise<void> {
     progress(d);
   }
 
+  /** A copy is worked on, and is another document from then on. */
+  const goesItsOwnWay = async (copy: Written) => {
+    files.put(copy.path, `edited ${copy.path}`);
+    await settled(visit({ ...copy, identity: `edited ${copy.path}`, stamp: "edited" }));
+    await settled(visit(open));
+  };
   let open = documents[1]!;
   for (let step = 0; step < STEPS; step += 1) {
     const d = open;
-    const what = of(["note", "note", "claim", "body", "ask", "chat", "place", "page", "wait", "wait", "leave", "leave", "rename", "rename open", "reload", "copy"] as const);
+    const changed = () => {
+      d.identity = `${d.identity.split(":").slice(0, 3).join(":")}:${(word += 1)}`;
+      d.stamp = `s${word}`;
+      // What was read of it was of what it said before.
+      d.pages = new Map();
+      files.put(d.path, d.identity);
+    };
+    // Not shown where a read failed: the reader changes what they see.
+    const shown = (path = d.path) => ({
+      note: getMarks(path).some((m) => m.id === d.mark),
+      claim: getFindings(path).some((f) => f.claim === d.claim),
+      body: getFindings(path).some((f) => f.body === d.body),
+      ask: draftOf(path, "ask") === d.ask,
+    });
+    const what = of(["note", "note", "claim", "body", "ask", "chat", "place", "page", "wait", "wait", "leave", "leave", "rename", "rename open", "reload", "copy", "saved again", "set aside", "quit", "reads fail", "drive away"] as const);
     trace.push(`${what} ${d.path}`);
+    if ((shown() as Record<string, boolean>)[what] === false) continue;
     switch (what) {
       case "note":
         setMarkNote(d.path, d.mark, (d.note = words("note")));
         break;
       case "claim":
-        setFindingClaim(d.path, d.conclusion, (d.claim = words("claim")), "s");
+        setFindingClaim(d.path, d.conclusion, (d.claim = words("claim")), d.stamp);
         break;
       case "body":
         // The answer taken out of the record and kept again, as it is now.
         setFindingStruck(d.path, d.answer, true);
-        addFinding(d.path, { pages: [1], claim: `kept ${d.identity.split(":")[1]}`, body: (d.body = words("body")), stamp: "s", author: "reader" });
+        addFinding(d.path, { pages: [1], claim: `kept ${d.identity.split(":")[1]}`, body: (d.body = words("body")), stamp: d.stamp, author: "reader" });
         break;
       case "ask":
         setDraft(d.path, "ask", (d.ask = words("ask")));
@@ -173,7 +205,7 @@ async function run(seed: number, refuses: boolean): Promise<void> {
       case "page": {
         const page = 1 + Math.floor(next() * 9);
         d.pages.set(page, words("the text of a page"));
-        rememberIndexedPage(d.path, "s", 9, page, d.pages.get(page)!);
+        rememberIndexedPage(d.path, d.stamp, 9, page, d.pages.get(page)!);
         break;
       }
       case "wait":
@@ -186,15 +218,16 @@ async function run(seed: number, refuses: boolean): Promise<void> {
       case "rename":
       case "rename open": {
         const which = next() < 0.5 ? d : documents.find((x) => x !== d)!;
-        const to = next() < 0.4 ? which.path.replace(/[^/]+(?=\.pdf$)/, (s) => (s === s.toLowerCase() ? s.toUpperCase() : s.toLowerCase())) : `/w/${of(["n", "m", "k"])}${(word += 1)}.pdf`;
+        const to = next() < 0.4 ? which.path.replace(/[^/]+(?=\.pdf$)/, (s) => (s === s.toLowerCase() ? s.toUpperCase() : s.toLowerCase())) : which.path.replace(/[^/]+$/, `${of(["n", "m", "k"])}${(word += 1)}.pdf`);
         trace.push(`${which.path} -> ${to}`);
         files.rename(which.path, to);
         const from = which.path;
         which.path = to;
         // The open one is opened under its new name, over the old, where the reader goes on until it shows.
         if (which === d) await settled(visit(d, () => {
-          setMarkNote(from, d.mark, (d.note = words("note")));
-          setFindingClaim(from, d.conclusion, (d.claim = words("claim")), "s");
+          const { note, claim } = shown(from);
+          if (note) setMarkNote(from, d.mark, (d.note = words("note")));
+          if (claim) setFindingClaim(from, d.conclusion, (d.claim = words("claim")), d.stamp);
         }));
         break;
       }
@@ -207,7 +240,49 @@ async function run(seed: number, refuses: boolean): Promise<void> {
         files.put(copy.path, d.identity);
         await settled(visit(copy));
         await settled(visit(d));
-        files.put(copy.path, `edited ${copy.path}`);
+        await goesItsOwnWay(copy);
+        break;
+      }
+      case "saved again":
+        changed();
+        await settled(visit(d));
+        break;
+      case "set aside": {
+        // The old version kept under another name, and a new one saved under its own, which goes on with what it had.
+        const old = { ...d, path: d.path.replace(/[^/]+$/, `old${(word += 1)}.pdf`) };
+        files.rename(d.path, old.path);
+        changed();
+        await settled(visit(d));
+        if (next() < 0.5) {
+          await settled(visit(old));
+          await settled(visit(d));
+        }
+        break;
+      }
+      case "quit":
+        // Once what was to be written is: the window waits for it, or says that it could not be.
+        calm = true;
+        createDocumentScope("/w/other.pdf");
+        await vi.advanceTimersByTimeAsync(70_000);
+        await settled(Promise.all([flushDrafts(), flushIndexStore()]));
+        restart();
+        calm = false;
+        await settled(visit(d));
+        break;
+      case "reads fail":
+        unreadable = Math.floor(next() * 12);
+        break;
+      case "drive away": {
+        if (!d.path.startsWith("/Volumes/")) break;
+        const copy = { ...d, path: `/w/copy${(word += 1)}.pdf` };
+        const plugIn = files.unplug("/Volumes/B/");
+        files.put(copy.path, d.identity);
+        const readable = unreadable === 0;
+        const has = await settled(visit(copy));
+        if (!refuses && readable) expect(has, `run ${seed}, ${copy.path}: ${trace.join(", ")}`).toEqual(stored(d));
+        plugIn();
+        await settled(visit(d));
+        await goesItsOwnWay(copy);
         break;
       }
     }
@@ -227,7 +302,7 @@ async function run(seed: number, refuses: boolean): Promise<void> {
   }
 }
 
-it.each([[false], [true]])("keeps it all, whenever a document is left, renamed, copied or read again (writes refused: %s)", async (refuses) => {
+it.each([[false], [true]])("keeps it all, whenever a document is left, renamed, changed, copied or read again (writes refused: %s)", async (refuses) => {
   for (let seed = 1; seed <= RUNS; seed += 1) await run(seed, refuses);
 }, 60_000);
 

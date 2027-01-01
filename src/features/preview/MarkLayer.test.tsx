@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { docCache } from "../../lib/doc-cache";
 import type { PageGeometry } from "../../lib/pdf";
@@ -96,5 +96,17 @@ describe("MarkLayer", () => {
     expect(lost.querySelector(".pdf-mark-text, .pdf-mark-color-yellow")).toBeNull();
     expect(lost.querySelector<HTMLElement>(".pdf-mark")!.title).toBe("marks.staleMark\nthe first line");
     docCache.clear();
+  });
+
+  it("gives a mark the keyboard is at to Delete and Backspace, and no other key (60.0)", async () => {
+    const onRemove = vi.fn();
+    const { container } = render(<MarkLayer path="/doc.pdf" page={1} revision={0} selectedId={null} onSelect={() => {}} onRemove={onRemove} />);
+    await waitFor(() => expect(container.querySelector(".pdf-mark")).not.toBeNull());
+    const mark = container.querySelector("[data-mark-id]")!;
+    fireEvent.keyDown(mark, { key: "x" });
+    expect(onRemove).not.toHaveBeenCalled();
+    fireEvent.keyDown(mark, { key: "Delete" });
+    fireEvent.keyDown(mark, { key: "Backspace" });
+    expect(onRemove.mock.calls.map(([m]) => m.id)).toEqual(["m1", "m1"]);
   });
 });

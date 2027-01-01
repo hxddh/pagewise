@@ -139,9 +139,10 @@ vi.mock("../hooks/useResizeWidth", () => ({
 }));
 vi.mock("../hooks/useTauriFileDrop", () => ({ useTauriFileDrop: () => false }));
 vi.mock("../hooks/useOpenPathEvent", () => ({ useOpenPathEvent: () => undefined }));
-vi.mock("../i18n", () => ({
-  useI18n: () => ({ t: (k: string) => k, locale: "en" }),
-}));
+vi.mock("../i18n", () => {
+  const t = (k: string) => k;
+  return { useI18n: () => ({ t, locale: "en" }) };
+});
 const showToastMock = vi.fn();
 vi.mock("../hooks/useToast", () => ({
   useToast: () => ({ showToast: showToastMock }),
@@ -1079,5 +1080,30 @@ describe("opening a document (53.0)", () => {
     await waitFor(() => expect(wb.document.phase).toBe("ready"));
     expect(wb.document.page).toBe(7);
     expect(wb.document.resume).toEqual({ page: 7, topFraction: 0.62 });
+  });
+});
+
+describe("leaving a document (60.0)", () => {
+  it("lets go of its conversation: the export reads the messages when asked, and is not renewed with them", async () => {
+    cleanup();
+    vi.clearAllMocks();
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock.mockResolvedValueOnce(makeDoc("/a.pdf", "a.pdf"));
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => void wb.library.openPath("/a.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    const exportChat = wb.assistant.exports.chat;
+    await act(() => exportChat());
+    expect(showToastMock).toHaveBeenCalledWith("toast.noMessages", "error");
+    showToastMock.mockClear();
+    act(() => wb.assistant.agent.messages.set([{ id: "u1", role: "user", parts: [{ type: "text", text: "Asked" }] }]));
+    expect(wb.assistant.exports.chat).toBe(exportChat);
+    await act(() => exportChat());
+    expect(showToastMock).not.toHaveBeenCalledWith("toast.noMessages", "error");
   });
 });

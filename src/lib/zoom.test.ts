@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatZoomLabel, isSameZoom, parseStoredZoom, stepZoom } from "./zoom";
+import { formatZoomLabel, isSameZoom, parseStoredZoom, stepZoom, wheelZoomFactor } from "./zoom";
 
 describe("zoom", () => {
   it("steps monotonically from the resolved scale when in fit-width or fit-page", () => {
@@ -33,5 +33,21 @@ describe("zoom", () => {
     expect(parseStoredZoom("1.25", 0.25, 4)).toBe(1.25);
     expect(parseStoredZoom("bogus", 0.25, 4)).toBeNull();
     expect(parseStoredZoom(undefined, 0.25, 4)).toBeNull();
+  });
+});
+
+describe("the wheel with Ctrl or ⌘ (60.0)", () => {
+  const by = (deltaY: number, deltaMode = 0) => wheelZoomFactor({ deltaY, deltaMode });
+
+  it("is a step of 12% a notch, in pixels, lines or pages, and as far back", () => {
+    for (const [deltaY, mode] of [[-100, 0], [-120, 0], [-66.7, 0], [-3, 1], [-1, 2]] as const) {
+      expect(by(deltaY, mode)).toBeCloseTo(1.12, 5);
+      expect(by(deltaY, mode) * by(-deltaY, mode)).toBeCloseTo(1, 10);
+    }
+    expect(by(-200), "two notches in one event").toBeCloseTo(1.12 ** 2, 5);
+  });
+
+  it("follows a pinch's small moves as before", () => {
+    for (const d of [-30, -8, -0.5, 0, 2, 12.5, 30]) expect(by(d)).toBe(Math.exp(-d * 0.0045));
   });
 });

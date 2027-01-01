@@ -177,7 +177,7 @@ it("a page reference followed gives the page the keys, as a citation does (56.0)
 
 describe("a table while it is written (56.0)", () => {
   const css = readFileSync("src/styles/app/04-chat.css", "utf8");
-  const selector = /([^{}\n]*nth-last-child[^{}\n]*table) \{\n  table-layout: fixed;/.exec(css)?.[1] ?? "none";
+  const selector = /([^{}\n]*last-child[^{}\n]*table) \{\n  table-layout: fixed;/.exec(css)?.[1] ?? "none";
   const live = async (text: string) => {
     const { container } = render(<Markdown live>{text}</Markdown>);
     await waitFor(() => expect(container.textContent).toContain(text.includes("After it") ? "After it" : "two"));

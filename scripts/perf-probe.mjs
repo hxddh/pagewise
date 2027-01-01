@@ -22,7 +22,9 @@
  *   scrollReading — 80px a frame for 60 frames (reading pace): frame intervals,
  *                   dropped frames, long tasks, mounted page slots.
  *   scrollFling   — 500px a frame (a trackpad fling, ~30,000px/s).
- *   flingSettle   — how long after a fling every mounted page has its raster.
+ *   flingSettle   — from the last frame of a fling to the last page drawn, sharp
+ *                   again and not only rough (60.0: two sleeps of the probe's
+ *                   own were all it measured).
  *   jumpToEnd     — one scroll assignment to the last page, then long tasks.
  *   thumbnails    — first thumbnail painted, and how many of 120 items exist
  *                   (the sidebar is windowed; a regression here mounts 120).
@@ -67,6 +69,10 @@
  *                   painted, pages cleaned up, and pages pdf.js still holds
  *                   resources for at the end (`livePages`, v47 review §2.8),
  *                   plus the worker's heap where the DevTools protocol gives it.
+ *   record        — the Record opened with 60 and with 500 findings, already
+ *                   placed: the longest time the window does not answer (60.0).
+ *   switching     — 20 documents opened in turn: what the heap keeps of the
+ *                   ones left, which only the built bundle shows (60.0).
  *   bm25          — `rankPages` over 500 pages, in Node: the first call builds
  *                   (and, since 38.0, the assistant's search for a word on every
  *                   page of a 1,000-page book, whose exact hits are ranked)
@@ -77,6 +83,10 @@
  * a mocked Tauri shell (scripts/ui-harness/tauri-mock.mjs), no Rust. The model
  * is a local SSE server, so "time to first token" is transport plus render, not
  * a provider's latency.
+ *
+ * "Painted" means there is a picture on the canvas (`__painted`, 60.0). Until
+ * then it was `canvas.width > 0`, and a canvas nothing has drawn on is 300 wide:
+ * with every paint held back 1.4 s, each first raster still passed.
  *
  * The document is generated at run time (Chromium's own `page.pdf()` prints it)
  * rather than committed: a 120-page fixture in git would be a binary nobody can
@@ -116,9 +126,12 @@ const BUDGETS = {
   // rasterized on the scroll path: 100ms+ frames, or a settle that never ends.
   flingP95Ms: 40,
   flingFramesOver50: 1,
-  settleMs: 1500,
+  // 60.0: measured from the fling's last frame, no sleep in it. The rough pages are
+  // drawn sharp 160 ms after the scroll stops; measured 233–284.
+  settleMs: 700,
   jumpLongTasks: 1,
-  thumbFirstMs: 600,
+  // 60.0: drawn, not only listed: 86 here (listed: 37–66 ms in twelve CI runs).
+  thumbFirstMs: 300,
   thumbItemsMax: 40,
   searchFirstHitMs: 1200,
   answerFirstTextMs: 1200,
@@ -163,8 +176,10 @@ const BUDGETS = {
   // for it at once (tauri-mock.mjs), so this times the app's side of the OCR
   // path; it is budgeted so a change that makes OCR never finish (the failure
   // mode: a text layer that waits forever) fails the gate.
-  largeFileFirstTextLayerMs: 40_000,
-  heapAfterAnswerMb: 120,
+  // 241–385 ms in twelve CI runs of December 2026 (60.0; it was 40 s, from when the engine ran here).
+  largeFileFirstTextLayerMs: 1200,
+  // 23–26 MB in the same runs.
+  heapAfterAnswerMb: 60,
   // 22.0's measurements, each recorded first (docs/reviews/2026-10-15-pagewise
   // -v22-evaluation.md §3.3 item 12) and given the same room. None was over
   // what it is compared with, so none was "fixed".
@@ -181,13 +196,12 @@ const BUDGETS = {
   // quality — the pages it drew rough. Twice is the waste the 20.0 review
   // feared and the effect deps would allow.
   flingRastersPerSlotMax: 2,
-  // 1,000 rows mounted, not windowed: 243–337ms to the first row and one
-  // long task (186ms). Under the thumbnails' 600ms, so windowing waits.
-  outlineFirstRowMs: 900,
+  // 34–62 ms in twelve CI runs (60.0; 243–337 when this was first budgeted, all 1,000 rows mounted).
+  outlineFirstRowMs: 250,
   outlineLongTasks: 2,
-  // 130–157ms to build the index over 500 pages; 1.4ms to read it. Every
+  // 5.5–19 ms in twelve CI runs to build the index over 500 pages (60.0; 130–157 in 22.0). Every
   // newly indexed page makes the next agent search build it again.
-  bm25BuildMs: 450,
+  bm25BuildMs: 60,
   // 38.0: a word on all 1,000 pages of a book, exact hits ordered by relevance — the first search
   // builds the index over 500 pages not yet tokenized. CI: 540ms with a quadratic hyphen
   // pattern, 360ms after; 140ms on a dev container. The budget sits below the regression.
@@ -209,6 +223,13 @@ const BUDGETS = {
   // to the whole file at open — and moved 221 → 226–229 MB with or without
   // cleanup, so it is not what this gates on.)
   bigScrollLivePagesMax: 12,
+  // 60.0: the longest task as the Record opens. Measured under 50 and
+  // 58–103; 219 and 1,568 while every row judged its finding again.
+  record60LongestTaskMs: 100,
+  record500LongestTaskMs: 160,
+  // 60.0: heap kept from the 8th document to the 20th, collected. Measured 0.7–1.1;
+  // 7.3 while each document left stayed.
+  switchingHeapGrowthMb: 4,
 };
 
 // ---------------------------------------------------------------- fixtures
@@ -243,6 +264,19 @@ function pageHtml(page) {
     .map((t, i) => (i === 0 ? `<h2>${t}</h2>` : `<p>${t}</p>`))
     .join("");
   return `<section style="page-break-after: always">${paragraphs}</section>`;
+}
+
+/** The lines of those pages, where a quote is looked up. */
+function pageLines(pageCount) {
+  return Object.fromEntries(
+    Array.from({ length: pageCount }, (_, i) => [
+      i + 1,
+      pageProse(i + 1)
+        .split("\n\n")
+        .flatMap((text) => text.match(/(?:\S+\s*){1,12}/g))
+        .map((text, line) => ({ text: text.trim(), rect: { x: 72, y: 700 - line * 15, width: 460, height: 11 } })),
+    ]),
+  );
 }
 
 /** The mocked shell's document for a text fixture. */
@@ -412,6 +446,20 @@ const results = { measuredAt: new Date().toISOString(), stages: {}, notes: [] };
 /** rAF frame recorder plus long-task observer, installed in the page. */
 async function installProbes(page) {
   await page.evaluate(() => {
+    // A picture, and not a canvas with a size: a small copy of it is not all one colour.
+    const small = Object.assign(document.createElement("canvas"), { width: 48, height: 48 }).getContext("2d", { willReadFrequently: true });
+    window.__painted = (c) => {
+      if (!c?.width) return false;
+      small.drawImage(c, 0, 0, 48, 48);
+      const px = small.getImageData(0, 0, 48, 48).data;
+      let [lo, hi] = [255, 0];
+      for (let i = 0; i < px.length; i += 4) [lo, hi] = [Math.min(lo, px[i]), Math.max(hi, px[i])];
+      return hi - lo > 8 && hi > 128;
+    };
+    window.__slotsPainted = () => {
+      const slots = [...document.querySelectorAll(".pdf-page-slot")];
+      return slots.length > 0 && slots.every((s) => window.__painted(s.querySelector("canvas")));
+    };
     window.__perf = { frames: [], long: [] };
     const tick = (t) => {
       if (window.__perf.paused) {
@@ -473,14 +521,7 @@ async function counters(page) {
 export async function openDocument(page) {
   const mark = await page.evaluate(() => performance.now());
   await page.getByRole("button", { name: /open document/i }).first().click();
-  await page.waitForFunction(
-    () => {
-      const c = document.querySelector(".pdf-page-slot canvas");
-      return c && c.width > 0;
-    },
-    null,
-    { timeout: 120_000, polling: 16 },
-  );
+  await page.waitForFunction(() => window.__painted(document.querySelector(".pdf-page-slot canvas")), null, { timeout: 120_000, polling: 16 });
   const firstRasterMs = Math.round((await page.evaluate(() => performance.now())) - mark);
   await page.waitForFunction(() => document.querySelector(".pdf-text-layer-active"), null, {
     timeout: 120_000,
@@ -491,7 +532,7 @@ export async function openDocument(page) {
 }
 
 /** A page wired to the mocked shell, the model server and the dist server. */
-export async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, runsByPage, appPort, modelPort, models, files, dpr = 1, zoom }) {
+export async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, runsByPage, appPort, modelPort, models, files, dpr = 1, zoom, init }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr });
   if (zoom !== undefined) {
     // The document's own saved zoom (usePdfViewer.ts), so it opens at it.
@@ -525,6 +566,7 @@ export async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, runsByPage
   await page.addInitScript((p) => {
     window.__HARNESS_OPEN_PATH__ = p;
   }, doc.path ?? `/perf/${doc.title}.pdf`);
+  if (init) await page.addInitScript(init);
   await page.goto(`http://127.0.0.1:${appPort}/`, { waitUntil: "load" });
   await installProbes(page);
   return { page, problems };
@@ -606,6 +648,7 @@ async function scenarioReader(browser, ctx) {
             sc.scrollTop += px;
             i += 1;
             if (i >= n) {
+              window.__scrollEnd = performance.now();
               resolve();
               return;
             }
@@ -626,15 +669,22 @@ async function scenarioReader(browser, ctx) {
   out.scrollFling = await scroll(500, 40);
   const afterFling = await counters(page);
 
-  const settleStart = Date.now();
-  await page.waitForTimeout(300);
-  await page.waitForFunction(
-    () => [...document.querySelectorAll(".pdf-page-slot")].every((s) => (s.querySelector("canvas")?.width ?? 0) > 0),
-    null,
-    { timeout: 30_000, polling: 32 },
+  // The last moment a mounted page had no picture or one was being drawn, before half a second of neither.
+  out.flingSettleMs = await page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const count = globalThis.__pagewiseCounters;
+        let last = window.__scrollEnd;
+        const step = () => {
+          const now = performance.now();
+          if (now - window.__scrollEnd > 30_000) return reject(new Error("the pages never settled after a fling"));
+          if (count.raster !== count.rasterDone || !window.__slotsPainted()) last = now;
+          if (now - last > 500) resolve(Math.round(last - window.__scrollEnd));
+          else requestAnimationFrame(step);
+        };
+        step();
+      }),
   );
-  await page.waitForTimeout(300);
-  out.flingSettleMs = Date.now() - settleStart;
   const settled = { ...(await counters(page)), ...(await state(page)) };
   out.flingRasters = { rasters: settled.raster - afterFling.raster, slots: settled.slots };
   out.flingRastersPerSlot = settled.slots ? Math.round((out.flingRasters.rasters / settled.slots) * 10) / 10 : null;
@@ -650,7 +700,7 @@ async function scenarioReader(browser, ctx) {
   const thumbStart = Date.now();
   // 39.0 gave the page sidebar its own header button and took it out of ⋯.
   await page.locator(".header-sidebar-toggle").first().click();
-  await page.waitForFunction(() => document.querySelectorAll(".thumb-item").length > 0, null, {
+  await page.waitForFunction(() => document.querySelector(".thumb-canvas[data-drawn]"), null, {
     timeout: 30_000,
     polling: 16,
   });
@@ -717,14 +767,7 @@ async function canvasSizes(page) {
 }
 
 async function waitForPaintedSlots(page, timeout = 30_000) {
-  await page.waitForFunction(
-    () => {
-      const slots = [...document.querySelectorAll(".pdf-page-slot")];
-      return slots.length > 0 && slots.every((s) => (s.querySelector("canvas")?.width ?? 0) > 0);
-    },
-    null,
-    { timeout, polling: 32 },
-  );
+  await page.waitForFunction(() => window.__slotsPainted(), null, { timeout, polling: 32 });
 }
 
 /** Open and read at pace on a 2× screen (v47 review). */
@@ -1020,19 +1063,9 @@ async function scenarioCitedChat(browser, ctx) {
       ],
     },
   ]).flat();
-  // The pages' lines, where each quote is looked up.
-  const runsByPage = Object.fromEntries(
-    Array.from({ length: ctx.doc.page_count }, (_, i) => [
-      i + 1,
-      pageProse(i + 1)
-        .split("\n\n")
-        .flatMap((text) => text.match(/(?:\S+\s*){1,12}/g))
-        .map((text, line) => ({ text: text.trim(), rect: { x: 72, y: 700 - line * 15, width: 460, height: 11 } })),
-    ]),
-  );
   const { page, problems } = await newPage(browser, {
     ...ctx,
-    runsByPage,
+    runsByPage: pageLines(ctx.doc.page_count),
     files: { "pagewise-v3-chats.json": { [ctx.doc.path ?? "/perf/citedchat.pdf"]: history } },
   });
   await page.evaluate(() => (window.__perf.long.length = 0));
@@ -1051,6 +1084,98 @@ async function scenarioCitedChat(browser, ctx) {
   await page.getByRole("textbox", { name: /ask about this document/i }).click();
   out.typingBlockedMs = await blocked(() => page.keyboard.type("And the last", { delay: 60 }));
   out.problems = problems;
+  return out;
+}
+
+/** The Record opened on `count` findings, one a page, a few seconds after the document (60.0). */
+async function scenarioRecord(browser, ctx, count) {
+  const { path, page_count: pages } = ctx.doc;
+  const findings = Array.from({ length: count }, (_, i) => {
+    const page = (i % pages) + 1;
+    return {
+      id: `f${i}`,
+      pages: [page],
+      claim: `Section ${page} states the working notes and the measured result ${i} with its own qualification`,
+      evidence: pageProse(page).split("\n\n")[2].split(" ").slice(3, 20).join(" "),
+      createdAt: 1.7e12 + i,
+      stamp: "harness-stamp",
+      verdict: ["ok", "risk", "missing", "info"][i % 4],
+      group: `Group ${i % 8}`,
+    };
+  });
+  const { page, problems } = await newPage(browser, {
+    ...ctx,
+    runsByPage: pageLines(pages),
+    files: { "findings.json": { findings: { version: 2, docs: [{ path, identity: "", findings, savedAt: 1.7e12 }] } } },
+  });
+  await openDocument(page);
+  await page.waitForTimeout(2000);
+  const tab = page.getByRole("tab", { name: /record/i }).first();
+  if (!(await tab.isVisible())) await page.keyboard.press("Control+\\");
+  await tab.waitFor();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => (window.__perf.long.length = 0));
+  await tab.click();
+  await page.waitForFunction((n) => document.querySelectorAll(".record-entry").length >= n, count, { timeout: 30_000, polling: 32 });
+  await page.waitForTimeout(1000);
+  const out = { longestTaskMs: await page.evaluate(() => Math.max(0, ...window.__perf.long)), problems };
+  await page.close();
+  return out;
+}
+
+/** `count` documents opened one after the other, and the heap after each is counted from the 8th: by then every cache is as full as it gets (60.0). */
+async function scenarioSwitching(browser, ctx, count = 20) {
+  const { page, problems } = await newPage(browser, {
+    ...ctx,
+    // Each path is a document of its own, and its text a copy of its own, as it is over the real IPC.
+    // What the mocked shell would itself hold on to is let go of: a finished channel, a listener taken off.
+    init: () => {
+      const shell = window.__TAURI_INTERNALS__;
+      const { invoke } = shell;
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_event, id) => shell.unregisterCallback(id) };
+      shell.invoke = async (cmd, args) => {
+        if (cmd === "plugin:event|listen") return args.handler;
+        const reply = await invoke(cmd, args);
+        if (cmd === "open_document_cmd") return structuredClone(reply);
+        if (cmd === "preflight_document_cmd") return { ...reply, identity: args.path };
+        if (cmd === "file_identity_cmd") return args.path;
+        if (cmd === "read_file_bytes" && args.onChunk) {
+          shell.unregisterCallback(args.onChunk.id);
+          args.onChunk.onmessage = () => {};
+        }
+        return reply;
+      };
+    },
+  });
+  const cdp = await page.context().newCDPSession(page);
+  const heap = async () => {
+    for (let i = 0; i < 2; i += 1) {
+      await cdp.send("HeapProfiler.collectGarbage");
+      await page.waitForTimeout(100);
+    }
+    return (await cdp.send("Runtime.getHeapUsage")).usedSize / 1048576;
+  };
+  await openDocument(page);
+  const heaps = {};
+  for (let n = 2; n <= count; n += 1) {
+    await page.evaluate((path) => {
+      window.__HARNESS_OPEN_PATH__ = path;
+      window.__left = new WeakRef(document.querySelector(".pdf-page-slot canvas"));
+    }, `/perf/document-${n}.pdf`);
+    await page.keyboard.press("Control+o");
+    await page.waitForFunction(
+      () => {
+        const c = document.querySelector(".pdf-page-slot canvas");
+        return c !== window.__left.deref() && window.__painted(c) && !!document.querySelector(".pdf-text-layer-active");
+      },
+      null,
+      { timeout: 60_000, polling: 16 },
+    );
+    await page.waitForTimeout(250);
+    if (n === 8 || n === count) heaps[n] = Math.round((await heap()) * 10) / 10;
+  }
+  const out = { heaps, heapGrowthMb: Math.round((heaps[count] - heaps[8]) * 10) / 10, problems };
+  await page.close();
   return out;
 }
 
@@ -1319,6 +1444,22 @@ async function main() {
       modelPort,
       models: textModels,
     });
+    for (const count of [60, 500]) {
+      await alone();
+      results.stages[`record${count}`] = await scenarioRecord(
+        browser,
+        { pdf: readFileSync(fixtures.searchPath), doc: searchDoc, appPort, modelPort, models: textModels },
+        count,
+      );
+    }
+    await alone();
+    results.stages.switching = await scenarioSwitching(browser, {
+      pdf: readFileSync(fixtures.textPath),
+      doc: readerDoc,
+      appPort,
+      modelPort,
+      models: textModels,
+    });
     await alone();
     results.stages.outline = await scenarioOutline(browser, {
       pdf: readFileSync(fixtures.textPath),
@@ -1445,6 +1586,9 @@ async function main() {
   check("zoom400.dpr2.cssWidth", zoom.dpr2?.firstCssWidth, 612 * 4, "px", false);
   check("zoom400.dpr1.maxCanvasPx", zoom.dpr1?.maxCanvasPxAfterScroll, BUDGETS.maxCanvasPixels, "px");
   check("zoom400.dpr1.returnHits", zoom.dpr1?.returnCacheHits, BUDGETS.zoom400ReturnCacheHitsMin, "hits", false);
+  check("record60.longestTaskMs", results.stages.record60?.longestTaskMs, BUDGETS.record60LongestTaskMs);
+  check("record500.longestTaskMs", results.stages.record500?.longestTaskMs, BUDGETS.record500LongestTaskMs);
+  check("switching.heapGrowth", results.stages.switching?.heapGrowthMb, BUDGETS.switchingHeapGrowthMb, "MB");
   check("bigScroll.livePages", bigScroll.livePages, BUDGETS.bigScrollLivePagesMax, "pages");
 
   const pad = (s, n) => String(s).padEnd(n);

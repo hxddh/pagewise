@@ -29,6 +29,11 @@ describe("stillThere", () => {
     expect(await stillThere("/w/report.pdf", undefined, "/w/Report.pdf")).toBe(false);
     expect(invokeCmd).toHaveBeenLastCalledWith("record_file_cmd", { path: "/w/report.pdf", openedAs: "/w/Report.pdf", identity: undefined });
   });
+  it("keeps the record of a file whose drive is away, and does not say what it holds (60.0)", async () => {
+    rust.says = "away";
+    expect(await stillThere("/Volumes/USB/report.pdf", undefined, "/w/report.pdf")).toBe(true);
+    expect(await stillThere("/Volumes/USB/report.pdf", "fnv1a64:one")).toBe(false);
+  });
   it("tells the file from another one saved under its name (54.0)", async () => {
     rust.says = "there";
     expect(await stillThere("/w/report.pdf", "fnv1a64:edited")).toBe(true);

@@ -11,7 +11,7 @@ const PAGE = "The supplier shall deliver the goods described in schedule and the
 type Body = { messages: Array<{ role: string }>; tools?: unknown[]; tool_choice?: unknown; max_tokens?: number; reasoning_effort?: string };
 type Chunk = { type: string; errorText?: string; delta?: string };
 
-async function run(contextTokens: number, answer: (body: Body, n: number) => Response, declared: object = {}): Promise<Chunk[]> {
+async function run(contextTokens: number, answer: (body: Body, n: number) => Response, declared: object = {}, onChunk?: (chunk: Chunk) => void, text = "Summarise the contract"): Promise<Chunk[]> {
   vi.resetModules();
   const store = await import("../model/store");
   store.__resetModelStoreForTests({
@@ -34,7 +34,6 @@ async function run(contextTokens: number, answer: (body: Body, n: number) => Res
     resolveImagesAllowed: async () => false,
     resolveContextTokens: async () => contextTokens,
   });
-  const text = "Summarise the contract";
   beginAgentMessage({ path: PATH, docName: "d.pdf", viewingPage: 1, totalPages: 40, userText: text, selection: null });
   const stream = await transport.sendMessages({
     chatId: "c", trigger: "submit-message", messageId: undefined, abortSignal: new AbortController().signal,
@@ -46,6 +45,7 @@ async function run(contextTokens: number, answer: (body: Body, n: number) => Res
     const { done, value } = await reader.read();
     if (done) return out;
     out.push(value as Chunk);
+    onChunk?.(value as Chunk);
   }
 }
 
@@ -176,4 +176,39 @@ describe("a reply that goes wrong", () => {
     expect(out.some((c) => c.type === "tool-output-available")).toBe(true);
     expect(out.filter((c) => c.type === "reasoning-delta").map((c) => c.delta).join("")).toContain("Page 3 has it.");
   });
+});
+
+it("says which page is in view when it changed before the reader spoke again (60.0)", async () => {
+  const ask = async (page: number) => {
+    const sent: Body[] = [];
+    let said = false;
+    const out = await run(32_768, (body, n) => {
+      sent.push(body);
+      return n === 1 ? read(n) : frames([chunk({ role: "assistant", content: "It sets the price." }), chunk({}, "stop")]);
+    }, {}, (c) => {
+      if (said || c.type !== "tool-input-start") return;
+      said = true;
+      void import("./agent-steering").then(({ steerRun }) => steerRun("And this page?", page));
+    });
+    // What is kept and shown is what they wrote.
+    expect(JSON.stringify(out.filter((c) => c.type === "steering-message"))).not.toContain("in view");
+    return JSON.stringify(sent.slice(1).at(-1)!.messages);
+  };
+  expect(await ask(7)).toContain("And this page?\\n\\n(Now with page 7 in view.)");
+  // Asked on page 1, and still there.
+  expect(await ask(1)).not.toContain("(Now with page");
+});
+
+it("keeps the page of each time the same words were said, and leaves the question with those words alone (60.0)", async () => {
+  const sent: Body[] = [];
+  const pages = [2, 3];
+  await run(32_768, (body, n) => {
+    sent.push(body);
+    return n <= 2 ? read(n) : frames([chunk({ role: "assistant", content: "It sets the price." }), chunk({}, "stop")]);
+  }, {}, (c) => {
+    const page = c.type === "tool-input-start" ? pages.shift() : undefined;
+    if (page) void import("./agent-steering").then(({ steerRun }) => steerRun("And this page?", page));
+  }, "And this page?");
+  const last = JSON.stringify(sent.at(-1)!.messages);
+  expect([...last.matchAll(/And this page\?(?:\\n\\n\(Now with page (\d+) in view)?/g)].map((m) => m[1])).toEqual([undefined, "2", "3"]);
 });

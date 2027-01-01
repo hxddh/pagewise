@@ -83,7 +83,7 @@ body
 .markdown hr
 .md-table-wrap
 .markdown table
-.markdown-stream-tail > .md-table-wrap:nth-last-child(2) table
+.markdown-stream-tail > .md-table-wrap:last-child table
 .markdown th, .markdown td
 .markdown th
 .markdown tr > :last-child
@@ -352,6 +352,7 @@ td > .cite:first-child::before
 .pdf-mark-text.pdf-mark-noted
 .pdf-mark-region.pdf-mark-noted
 .pdf-mark-text:hover, .pdf-mark-text:focus-visible, .pdf-mark-text.pdf-mark-selected, .pdf-mark-text.pdf-mark-hovered
+.pdf-mark.pdf-mark-selected
 .pdf-mark-region:hover, .pdf-mark-region:focus-visible, .pdf-mark-region.pdf-mark-selected, .pdf-mark-region.pdf-mark-hovered
 :root[data-theme="dark"] .pdf-mark-text
 :root[data-page="dim"] .pdf-mark-text
@@ -504,9 +505,12 @@ td > .cite:first-child::before
 .record-matrix-table
 .record-matrix-table th, .record-matrix-table td
 .record-matrix-table th
+.record-matrix-table :is(th, td):last-child
 .record-matrix-key
-.record-matrix-field
-.record-matrix-short
+  width: 32%; min-width: 96px; & > span
+.record-matrix-group, .record-matrix-verdict
+.record-matrix-group, .record-matrix-verdict.tone-none
+.record-matrix-field, .record-matrix-short
 .record-matrix-claim
 .record-tools-gap
 # 14-states.css

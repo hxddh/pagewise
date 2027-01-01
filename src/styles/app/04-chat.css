@@ -362,7 +362,7 @@
 
 /* The last thing written so far: equal columns, or every new row moves them all (56.0). They take
    the widths of their words once, when the answer goes on past the table or ends. */
-.markdown-stream-tail > .md-table-wrap:nth-last-child(2) table {
+.markdown-stream-tail > .md-table-wrap:last-child table {
   table-layout: fixed;
 }
 

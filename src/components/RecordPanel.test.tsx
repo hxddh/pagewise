@@ -256,7 +256,10 @@ describe("the record panel, 12.0", () => {
     expect([getFindings(PATH)[0]!.claim, field(), draftOf(PATH, "claim", f.id)]).toEqual(["Eight weeks.", null, undefined]);
     fireEvent.click(screen.getByLabelText("record.editClaim"));
     fireEvent.change(field()!, { target: { value: "Nine" } });
+    // Escape leaves what was typed (60.0); Cancel is what throws it away.
     fireEvent.keyDown(field()!, { key: "Escape" });
+    expect(field()!.value).toBe("Nine");
+    fireEvent.click(screen.getByText("common.cancel"));
     expect([field(), draftOf(PATH, "claim", f.id)]).toEqual([null, undefined]);
   });
 

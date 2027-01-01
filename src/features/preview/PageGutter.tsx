@@ -7,8 +7,6 @@ import {
   getMarks,
   MAX_NOTE_TEXT,
   noteEditDone,
-  removeMark,
-  restoreMark,
   setMarkColor,
   setMarkNote,
   type Mark,
@@ -27,6 +25,10 @@ import { citationLabel } from "../../lib/remark-citations";
 import { TRUST_TEXT, longText, stateKey, type TrustReason } from "../../lib/trust-text";
 import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
+import { takeMarkOff } from "../../lib/mark-removal";
+import { joinBrokenWords } from "../../lib/quoted-draft";
+import { Copy, Trash2 } from "lucide-react";
+import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import { TextArea } from "../../components/ui/Field";
 
@@ -69,6 +71,8 @@ interface PageGutterProps {
   totalPages: number;
   /** Currently selected mark, to open its note popover beside its margin entry. */
   selectedMarkId?: string | null;
+  /** The mark picked to write its note, by N or its menu (60.0). */
+  writeNoteOf?: string | null;
   /** Open document stamp, to surface when a mark predates a modified file. */
   currentStamp?: string;
   /** Dismiss the active mark note popover. */
@@ -160,6 +164,8 @@ function selectedMarkAsOf(
 
 /** Typing has stopped: its words are saved. */
 const NOTE_SAVE_MS = 1_000;
+/** A note this near its limit had the end of a paste left out, or will: a browser does not cut an emoji in two. */
+const NOTE_FULL = MAX_NOTE_TEXT - 16;
 /** And at the latest this long after the first of them: who types without a pause is saved too (58.0). */
 const NOTE_SAVE_AT_LATEST_MS = 3_000;
 
@@ -167,11 +173,14 @@ function MarkNotePopoverBody({
   path,
   mark,
   currentStamp,
+  write,
   onClose,
   onFollowUp,
 }: {
   path: string;
   mark: Mark;
+  /** Opened to write its note: the box is there and has the keys. */
+  write: boolean;
   currentStamp: string;
   onClose: () => void;
   onFollowUp?: (seed: string) => void;
@@ -179,6 +188,9 @@ function MarkNotePopoverBody({
   const { t } = useI18n();
   const toast = useOptionalToast();
   const [note, setNote] = useState(mark.note);
+  /** The note's box is open: there is a note, or the reader wants one. */
+  const barRef = useRef<HTMLDivElement>(null);
+  const [writing, setWriting] = useState(write || Boolean(mark.note));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // What the note says now, for the save on close. Copied after commit, not
   // during render (42.x: the compiler refuses a render-time ref write).
@@ -189,10 +201,11 @@ function MarkNotePopoverBody({
 
   // As tall as what is written in it, to the stylesheet's limit (59.0): five lines of a note showed three.
   useLayoutEffect(() => {
-    const el = textareaRef.current!;
+    const el = textareaRef.current;
+    if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
-  }, [note]);
+  }, [note, writing]);
 
   /** The note as the store has it, as far as this card knows. */
   const kept = useRef(mark.note);
@@ -231,39 +244,34 @@ function MarkNotePopoverBody({
     };
   }, [save, path]);
 
-  useEffect(() => {
+  const remove = () => {
+    save();
+    takeMarkOff(path, { ...mark, note: kept.current }, t, toast?.showToast);
+    onClose();
+  };
+
+  const startNote = () => {
+    setWriting(true);
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [mark.id]);
+  };
+  useEffect(() => {
+    // Picked to be acted on: its row has the keys, or Delete fell into the words of its note.
+    requestAnimationFrame(() => (write ? textareaRef.current : barRef.current?.querySelector("button"))?.focus());
+  }, [write]);
+  // The mark is what is picked: the keys that act on it do, wherever in its bar the focus is.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.target === textareaRef.current || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key !== "Delete" && e.key !== "Backspace" && e.key.toLowerCase() !== "n") return;
+    e.preventDefault();
+    if (e.key.toLowerCase() === "n") startNote();
+    else remove();
+  };
 
   return (
-    <>
-      <div className="cite-popover-body">
-        <p className="cite-popover-page">{t("marks.onPage", { page: mark.page })}</p>
-        {mark.text && (
-          <blockquote className="cite-popover-quote">{mark.text}</blockquote>
-        )}
-        {currentStamp && mark.stamp && mark.stamp !== currentStamp && (
-          <p className="mark-stale-note">{t("marks.staleMark")}</p>
-        )}
-        <div className="gutter-mark-colors" role="radiogroup" aria-label={t("marks.colorLabel")}>
-          {COLOR_OPTIONS.map((color) => {
-            const active = (mark.color ?? "yellow") === color;
-            const label = t(`marks.color.${color}`);
-            return (
-              // raw-button: a compact 16px circular swatch inside the mark note popover
-              <button
-                key={color}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                aria-label={label}
-                title={label}
-                className={`gutter-color-dot gutter-color-${color}${active ? " active" : ""}`}
-                onClick={() => setMarkColor?.(path, mark.id, color)}
-              />
-            );
-          })}
-        </div>
+    <div onKeyDown={onKeyDown}>
+      {currentStamp && mark.stamp && mark.stamp !== currentStamp && <p className="mark-stale-note">{t("marks.staleMark")}</p>}
+      {writing && (
+        <>
         <TextArea
           ref={textareaRef}
           className="gutter-mark-input"
@@ -296,35 +304,60 @@ function MarkNotePopoverBody({
             }
           }}
         />
-      </div>
-      <div className="cite-popover-actions">
+          {note.length > NOTE_FULL && <p className="mark-stale-note" role="status">{t("marks.noteFull", { n: MAX_NOTE_TEXT })}</p>}
+        </>
+      )}
+      <div className="mark-bar" ref={barRef}>
+        <div className="gutter-mark-colors" role="radiogroup" aria-label={t("marks.colorLabel")}>
+          {COLOR_OPTIONS.map((color) => {
+            const active = (mark.color ?? "yellow") === color;
+            const label = t(`marks.color.${color}`);
+            return (
+              // raw-button: a compact 16px circular swatch inside the mark note popover
+              <button
+                key={color}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={label}
+                title={label}
+                className={`gutter-color-dot gutter-color-${color}${active ? " active" : ""}`}
+                onClick={() => setMarkColor?.(path, mark.id, color)}
+              />
+            );
+          })}
+        </div>
+        <Button
+          variant="ghost"
+          size="md"
+          aria-pressed={writing}
+          onClick={startNote}
+        >
+          {t("marks.note")}
+        </Button>
         {onFollowUp && (
-          <ListRow
-            label={t("gutter.followUp")}
+          <Button
+            variant="ghost"
+            size="md"
             onClick={() => {
               save();
               onClose();
               onFollowUp(t("gutter.followUpMark", { page: mark.page, text: seedExcerpt(mark.text || mark.note) }));
             }}
-          />
+          >
+            {t("agent.ask")}
+          </Button>
         )}
-        <ListRow
-          className="danger"
-          label={t("marks.delete")}
-          onClick={() => {
-            save();
-            removeMark(path, mark.id);
-            toast?.showToast(t("toast.markDeleted"), "default", {
-              label: t("nativeMenu.undo"),
-              onClick: () => {
-                restoreMark(path, { ...mark, note: kept.current });
-              },
-            });
-            onClose();
-          }}
-        />
+        {mark.text && (
+          <Button variant="ghost" size="md" icon title={t("agent.copy")} aria-label={t("agent.copy")} onClick={() => void navigator.clipboard.writeText(joinBrokenWords(mark.text)).catch(() => toast?.showToast(t("toast.copyFailed"), "error"))}>
+            <Copy size={15} aria-hidden />
+          </Button>
+        )}
+        <Button variant="ghost" size="md" icon title={t("marks.delete")} aria-label={t("marks.delete")} onClick={remove}>
+          <Trash2 size={15} aria-hidden />
+        </Button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -338,6 +371,7 @@ export const PageGutter = memo(function PageGutter({
   notes,
   totalPages,
   selectedMarkId = null,
+  writeNoteOf = null,
   currentStamp = "",
   onCloseMark,
   onSelectMark,
@@ -531,10 +565,11 @@ export const PageGutter = memo(function PageGutter({
       open={true}
       onClose={() => onCloseMark?.()}
       anchorRef={activeAnchorRef}
-      className="anchored-popover cite-popover"
+      className="anchored-popover mark-card"
       align="end"
       role="dialog"
       keepClear={markedWords}
+      over
     >
       <MarkNotePopoverBody
         // A card for each mark: what is typed for one is never another's.
@@ -542,6 +577,7 @@ export const PageGutter = memo(function PageGutter({
         path={path}
         mark={selectedMark}
         currentStamp={currentStamp}
+        write={writeNoteOf === selectedMark.id}
         onClose={() => onCloseMark?.()}
         onFollowUp={onFollowUp}
       />

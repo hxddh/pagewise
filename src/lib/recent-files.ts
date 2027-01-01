@@ -1,5 +1,5 @@
 import type { RecentPathStatus } from "./allowed-paths";
-import { createAtomicStore } from "./atomic-store";
+import { createAtomicStore, writeAnew } from "./atomic-store";
 import { stillThere } from "./file-identity";
 import { createStoreRuntime } from "./json-store";
 import type { ZoomMode } from "./zoom";
@@ -53,6 +53,8 @@ interface StoredPlace extends Place {
  * can't interleave and drop entries via last-write-wins.
  */
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
+/** A damaged list is begun again (60.0): until it was, nothing opened was ever on it, nor where it was left. */
+const locked = <T>(fn: () => Promise<T>): Promise<T> => runtime.withStoreLock(() => writeAnew(STORE_PATH, runtime, fn));
 
 /** Unlocked read — callers hold the lock (or accept a snapshot) themselves. */
 async function readRecentFiles(): Promise<RecentFile[]> {
@@ -119,16 +121,22 @@ async function readPlaces(rows: readonly RecentFile[]): Promise<Map<string, Stor
 
 const placeIn = ({ lastPage, lastTop, opens, totalPages }: Place): Place => ({ lastPage, lastTop, opens, totalPages });
 
-/** The place of the document at `path`: its own, or the one it had under a name it no longer has. */
+/** The place of the document at `path`: its own, or the one it had under a name it no longer has, or has on a drive that is away. */
 async function findPlace(places: ReadonlyMap<string, StoredPlace>, path: string, identity?: string): Promise<StoredPlace | undefined> {
   const own = places.get(path);
   if (own || !identity) return own;
-  for (const p of places.values()) if (p.identity === identity && !(await stillThere(p.path, undefined, path))) return p;
-  return undefined;
+  let away: StoredPlace | undefined;
+  for (const p of places.values()) {
+    if (p.identity !== identity) continue;
+    if (!(await stillThere(p.path, undefined, path))) return p;
+    if (!(await stillThere(p.path, identity))) away ??= p;
+  }
+  return away;
 }
 
 export async function placeOf(path: string, identity?: string): Promise<Place | undefined> {
-  return findPlace(await readPlaces(await readRecentFiles()), path, identity);
+  // After what is being written: the document left a moment ago may be this one, under another name (60.0).
+  return locked(async () => findPlace(await readPlaces(await readRecentFiles()), path, identity));
 }
 
 async function save(rows: RecentFile[], places: ReadonlyMap<string, StoredPlace>): Promise<RecentFile[]> {
@@ -140,7 +148,7 @@ async function save(rows: RecentFile[], places: ReadonlyMap<string, StoredPlace>
 }
 
 export async function getRecentFiles(): Promise<RecentFile[]> {
-  return runtime.withStoreLock(readRecentFiles);
+  return locked(readRecentFiles);
 }
 
 /**
@@ -158,20 +166,21 @@ export function openableRecentFiles(files: RecentFile[]): RecentFile[] {
 }
 
 export async function addRecentFile({ identity, ...entry }: Omit<RecentFile, "openedAt"> & { identity?: string }): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
+  return locked(async () => {
     const existing = await readRecentFiles();
     const places = await readPlaces(existing);
     const place = await findPlace(places, entry.path, identity);
+    const from = place && place.path !== entry.path && !(await stillThere(place.path, undefined, entry.path)) ? place.path : undefined;
     if (place) {
-      places.delete(place.path);
+      if (from) places.delete(from);
       places.set(entry.path, { ...place, path: entry.path, ...(identity ? { identity } : {}) });
     }
     const previous = existing.find((f) => f.path === entry.path);
     // Reopening keeps the progress the last visit left, unless the caller
     // says otherwise: "where was I" is the reason the entry exists.
     const next: RecentFile = { ...previous, ...(place && placeIn(place)), ...entry, offline: undefined, openedAt: Date.now() };
-    // The row of the name it had stays, for a drive that is away, but not the place: it would be put back from there.
-    const moved = (f: RecentFile) => (f.path === place?.path ? { ...f, ...placeIn({}) } : f);
+    // The row of the name it had stays, but not the place: it would be put back from there.
+    const moved = (f: RecentFile) => (f.path === from ? { ...f, ...placeIn({}) } : f);
     const others = existing.filter((f) => f.path !== entry.path).map(moved);
     // Renamed by letter case only: this document, under a spelling it no longer has.
     const respelled = others.find((f) => f.path.toLowerCase() === entry.path.toLowerCase());
@@ -189,7 +198,7 @@ export async function updateRecentProgress(
   path: string,
   { identity, ...progress }: RecentProgress & { identity?: string },
 ): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
+  return locked(async () => {
     const existing = await readRecentFiles();
     const index = existing.findIndex((f) => f.path === path);
     if (index < 0) return existing;
@@ -214,7 +223,7 @@ export async function updateRecentProgress(
 export async function reconcileRecentFiles(
   statuses: ReadonlyMap<string, RecentPathStatus>,
 ): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
+  return locked(async () => {
     const existing = await readRecentFiles();
     if (statuses.size === 0) return existing;
     let changed = false;
@@ -243,7 +252,7 @@ export async function reconcileRecentFiles(
 }
 
 export async function removeRecentFile(path: string): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
+  return locked(async () => {
     const existing = await readRecentFiles();
     const places = await readPlaces(existing);
     // The reader wants no trace of it here.

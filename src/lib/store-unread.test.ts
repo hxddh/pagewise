@@ -64,6 +64,24 @@ describe("marks whose file could not be read (53.0)", () => {
     restart();
   }
 
+  it("do not go back to a name the file had two names ago (60.0)", async () => {
+    await stored();
+    held = "marks";
+    await M.loadMarks("/a.pdf", "id/a.pdf", "s1");
+    held = null;
+    gone.add("/a.pdf");
+    await M.loadMarks("/a2.pdf", "id/a.pdf", "s1");
+    gone.add("/a2.pdf");
+    await M.loadMarks("/a3.pdf", "id/a.pdf", "s1");
+    M.setMarkNote("/a2.pdf", M.getMarks("/a2.pdf")[0]!.id, "late");
+    for (const path of ["/a.pdf", "/a2.pdf"]) M.forgetMarks(path);
+    await M.flushMarks();
+    await M.flushMarks();
+    restart();
+    await M.loadMarks("/a3.pdf", "id/a.pdf", "s1");
+    expect(M.getMarks("/a3.pdf").map((m) => m.note ?? "").sort()).toEqual(["", "late"]);
+  });
+
   it("are tried again at once, so a file held for a moment loses nothing", async () => {
     await stored();
     let fails = 1;

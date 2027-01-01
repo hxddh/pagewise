@@ -133,16 +133,24 @@ function keptTasks(raw: unknown): ChecklistTask[] {
 
 /** The task a document had when the app was closed. Continuing it is the reader's to say. */
 export async function restoreChecklistTask(path: string, identity?: string): Promise<void> {
+  const open = tasks.get(path);
+  if (open) {
+    if (identity && open.identity !== identity) {
+      tasks.set(path, { ...open, identity });
+      keep(path);
+    }
+    return;
+  }
   try {
     const kept = keptTasks(await (await readerContextStore.store()).get<unknown>(KEY));
     const task =
       kept.find((t) => t.path === path) ??
       (identity ? kept.find((t) => t.identity === identity) : undefined);
     if (!task || tasks.has(path) || (task.path !== path && (await stillThere(task.path, undefined, path)))) return;
-    tasks.set(path, { ...task, path, restored: true });
+    tasks.set(path, { ...task, path, ...(identity ? { identity } : {}), restored: true });
     changed();
-    // Under its new name from now on: left under the old one, it came back after it was ended.
-    if (task.path !== path) keep(path, task.path);
+    // Under its new name from now on: left under the old one, it came back after it was ended. And by its new content (60.0).
+    if (task.path !== path || (identity && task.identity !== identity)) keep(path, task.path);
   } catch {
     // No task is offered; the record has what was found.
   }

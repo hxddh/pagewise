@@ -66,3 +66,26 @@ describe("a card that keeps clear of what it is about (56.0)", () => {
     await waitFor(() => expect(screen.getByRole("dialog").dataset.side).toBe("left"));
   });
 });
+
+describe("a bar over the words it is about (60.0)", () => {
+  it("is walked with left and right, and keeps its clicks from the page under it", () => {
+    const anchor = createRef<HTMLButtonElement>();
+    const page = vi.fn();
+    render(
+      <div onClick={page}>
+        <button ref={anchor}>dot</button>
+        <AnchoredMenu open onClose={() => {}} anchorRef={anchor} role="dialog" over keepClear={() => []}>
+          <button>one</button>
+          <button>two</button>
+        </AnchoredMenu>
+      </div>,
+    );
+    screen.getByText("one").focus();
+    press("ArrowRight");
+    expect(document.activeElement?.textContent).toBe("two");
+    press("ArrowLeft");
+    expect(document.activeElement?.textContent).toBe("one");
+    fireEvent.click(screen.getByText("one"));
+    expect(page).not.toHaveBeenCalled();
+  });
+});

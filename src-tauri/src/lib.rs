@@ -290,14 +290,14 @@ async fn file_identity_cmd(
         .map_err(|e| format!("Task join failed: {e}"))?
 }
 
-/// Whether a PDF carries what an earlier "PDF with evidence" export wrote (`annotate::has_evidence`).
+/// Whether a PDF carries what an earlier "PDF with evidence" export wrote: `preflight_document` saw it as it read the file.
 #[tauri::command]
 async fn has_evidence_cmd(path: String, allowed: State<'_, AllowedPaths>) -> Result<bool, String> {
     let canon = ensure_allowed(&allowed, &path)?;
     tauri::async_runtime::spawn_blocking(move || {
-        std::fs::File::open(&canon)
-            .and_then(annotate::has_evidence)
-            .map_err(|e| format!("Failed to read file: {e}"))
+        doc_check::markers_of(&canon)
+            .map(|m| m.evidence)
+            .ok_or_else(|| "Failed to read file".to_string())
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -309,14 +309,15 @@ fn file_identity(path: &std::path::Path) -> Result<String, String> {
         .metadata()
         .map_err(|e| format!("Failed to read file metadata: {e}"))?;
     let len = meta.len();
-    let (identity, encrypted) = doc_check::content_identity_and_encryption(file, len)
+    let (identity, mut markers) = doc_check::content_identity_and_markers(file, len)
         .map_err(|e| format!("Failed to read file: {e}"))?;
     let is_pdf = doc_check::read_head(path)
         .ok()
         .and_then(|h| doc_check::sniff(&h))
         == Some(doc_check::DocumentKind::Pdf);
+    markers.encrypted &= is_pdf;
     if let Ok(stamp) = doc_check::stamp_of_meta(&meta) {
-        doc_check::record_encryption(path, &stamp, Some(&identity), encrypted && is_pdf);
+        doc_check::record_markers(path, &stamp, Some(&identity), markers);
     }
     Ok(identity)
 }
@@ -364,17 +365,17 @@ fn preflight_document(path: &Path) -> Result<PreflightDocument, String> {
     // The same pass notes whether the bytes declare encryption (43): text
     // read from an encrypted PDF is never written to disk, by the document
     // index or the OCR cache, and the front end is told so it keeps such
-    // text in memory only.
-    let (identity, encrypted) = doc_check::content_identity_and_encryption(&mut file, len)
+    // text in memory only. And whether PageWise wrote in the file (60.0).
+    let (identity, mut markers) = doc_check::content_identity_and_markers(&mut file, len)
         .map_err(|e| format!("Read failed: {e}"))?;
-    let encrypted = encrypted && kind == doc_check::DocumentKind::Pdf;
-    doc_check::record_encryption(path, &stamp, Some(&identity), encrypted);
+    markers.encrypted &= kind == doc_check::DocumentKind::Pdf;
+    doc_check::record_markers(path, &stamp, Some(&identity), markers);
 
     Ok(PreflightDocument {
         kind,
         stamp,
         identity,
-        encrypted,
+        encrypted: markers.encrypted,
     })
 }
 

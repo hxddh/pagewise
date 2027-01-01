@@ -27,7 +27,7 @@ const citations = new Map<number, PageCitation[]>([
   [2, [{ messageId: "a1", page: 2, quote: "quoted words" }]],
 ]);
 
-vi.mock("../../lib/mark-store", () => ({ getMarks: () => marks, MAX_NOTE_TEXT: 2000, setMarkNote: () => {}, noteEditDone: () => {}, removeMark: () => {}, restoreMark: () => {} }));
+vi.mock("../../lib/mark-store", () => ({ getMarks: () => marks, MAX_NOTE_TEXT: 8000, setMarkNote: () => {}, noteEditDone: () => {}, removeMark: () => {}, restoreMark: () => {} }));
 vi.mock("../../lib/finding-store", () => ({
   getFindings: () => findings,
   findingsOnPage: () => findings,
@@ -232,7 +232,7 @@ describe("asking about an entry where it is (v34)", () => {
     const onFollowUp = vi.fn();
     renderGutter({ selectedMarkId: "m1", onFollowUp, onCloseMark: () => {} });
     const row = await waitFor(() => {
-      const r = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "gutter.followUp");
+      const r = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "agent.ask");
       if (!r) throw new Error("no follow-up row");
       return r;
     });
@@ -243,6 +243,6 @@ describe("asking about an entry where it is (v34)", () => {
   it("offers nothing to ask without somewhere to ask it", async () => {
     renderGutter({ selectedMarkId: "m1", onCloseMark: () => {} });
     await waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
-    expect([...document.querySelectorAll('[role="dialog"] button')].some((b) => b.textContent === "gutter.followUp")).toBe(false);
+    expect([...document.querySelectorAll('[role="dialog"] button')].some((b) => b.textContent === "agent.ask")).toBe(false);
   });
 });

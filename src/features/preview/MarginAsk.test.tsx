@@ -21,6 +21,7 @@ vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "e
 import { MarginAsk, type MarginAskState } from "./MarginAsk";
 import { experimental_createSteering } from "ai";
 import { __resetRunSteeringForTests, closeRunSteering, openRunSteering, steerRun } from "../../lib/agent-steering";
+import { CITATION_MISSING_ID } from "../../lib/citation-fixes";
 import { registerPreviewActions } from "../../lib/preview-actions";
 import { addFinding, keptFromMessage, removeFinding, __resetFindingStoreForTests } from "../../lib/finding-store";
 
@@ -362,5 +363,30 @@ describe("the row under the answer (59.0)", () => {
     expect(onAnswer).toHaveBeenLastCalledWith(true);
     view.unmount();
     expect(onAnswer).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe("an answer being written (60.0)", () => {
+  const show = (extra: object) => mount(vi.fn(), vi.fn(), { busy: true, reply: null, ...extra } as Partial<MarginAskState>).view.container;
+
+  it("is stopped by Escape in an empty box, not in one with words", () => {
+    const onStop = vi.fn();
+    fireEvent.keyDown(show({ onStop, draft: "and the" }).querySelector("textarea")!, { key: "Escape" });
+    expect(onStop).not.toHaveBeenCalled();
+    cleanup();
+    fireEvent.keyDown(show({ onStop, draft: "" }).querySelector("textarea")!, { key: "Escape" });
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the keys in the box when Stop, which goes, is pressed", () => {
+    const view = show({});
+    fireEvent.click([...view.querySelectorAll("button")].find((b) => b.textContent === "agent.stop")!);
+    expect(document.activeElement).toBe(view.querySelector("textarea"));
+  });
+
+  it("says what the reader added to it, and not the app's own notes", () => {
+    const said = (id: string, text: string) => ({ type: "steering-message", id, parts: [{ type: "text", text }] });
+    const view = show({ busy: false, reply: { messageId: "a1", text: "Ten.", parts: [said("s1", "only 2024"), said(CITATION_MISSING_ID, "APP NOTE")] } });
+    expect(view.querySelector(".margin-ask-said")!.textContent).toBe("agent.steerSaid only 2024");
   });
 });

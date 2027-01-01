@@ -225,7 +225,7 @@ export function useLazyDocAgent(
           return a ? a.run.retry(opts) : false;
         },
         stop: () => liveAgentRef.current?.run.stop(),
-        steer: (text: string) => liveAgentRef.current?.run.steer(text) ?? false,
+        steer: (text: string, page?: number) => liveAgentRef.current?.run.steer(text, page) ?? false,
         waitForIdle: async () =>
           liveAgentRef.current ? liveAgentRef.current.run.waitForIdle() : true,
         clearError: () => liveAgentRef.current?.run.clearError(),

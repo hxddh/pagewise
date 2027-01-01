@@ -8,7 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 const { parseModelConfig, __resetModelStoreForTests } = await import("./store");
 const keys = await import("./keys");
-const { assistantBlock, ensureRole, resolveRole, roleLabel } = await import("./roles");
+const { assistantBlock, ensureRole, resolveRole } = await import("./roles");
 
 const openai = { id: "c_openai01", kind: "openai", label: "OpenAI", baseURL: "https://api.openai.com/v1" };
 const compat = {
@@ -72,7 +72,6 @@ describe("resolveRole", () => {
   it("carries the connection and the model's capabilities", () => {
     const r = resolveRole("assistant", config({ assistant: { connection: "c_compat01", model: " lab " , reasoning: "auto", verbosity: "auto" } }));
     expect(r).toMatchObject({ role: "assistant", model: "lab", connection: { id: "c_compat01" }, capabilities: { tools: false, contextTokens: 8192 } });
-    expect(roleLabel(r!)).toBe("lab · Lab");
   });
 });
 

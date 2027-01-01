@@ -109,6 +109,20 @@ describe("an encrypted document", () => {
     expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
   });
 
+  it("has it removed from a cache that was damaged and begun again, and again when the note of that is lost (60.0)", async () => {
+    const begunAgain = () => {
+      for (const name of ["index-cache.json.damaged", "index-cache.json.damaged.1", "section-maps.json.damaged"]) disk.files.set(name, `{ "half": "${SECRET}`);
+    };
+    begunAgain();
+    await clearEncrypted();
+    expect(secrets()).toEqual([]);
+    begunAgain();
+    disk.files.delete("reader-context.json");
+    restart();
+    await clearEncrypted();
+    expect(secrets()).toEqual([]);
+  });
+
   it.each(["index-cache.json", "section-maps.json", "chats/"])("is tried again at the next start when %s could not be written", async (name) => {
     await leftBy58();
     rust.encrypted = { [LOCKED]: true, [OPEN]: false };

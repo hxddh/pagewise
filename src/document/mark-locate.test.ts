@@ -2,10 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PdfRect, TextItemRect } from "../lib/types";
 
-const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0, view: [0, 0, 612, 792], pictures: new Map<number, string>(), drawn: 0 }));
+const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0, view: [0, 0, 612, 792], pictures: new Map<number, string>(), drawn: 0, content: null as unknown }));
 vi.mock("../lib/pdf", () => ({
   // What is drawn on a page, as one string; its place on the page makes a crop another.
   regionPicture: async (_path: string, page: number, r: PdfRect) => ((pdf.drawn += 1), pdf.pictures.has(page) ? `${pdf.pictures.get(page)} ${r.x} ${r.y}` : null),
+  pageTextContent: async () => pdf.content,
   pageTextItems: async (_path: string, page: number) => ((pdf.reads += 1), pdf.pages[page - 1] ?? []),
   getPageGeometry: async () => ({
     view: pdf.view,
@@ -114,6 +115,7 @@ beforeEach(() => {
   store.reset();
   pdf.view = [0, 0, 612, 792];
   pdf.pictures.clear();
+  pdf.content = null;
   Marks.__resetMarkStoreForTests();
   __resetMarkLocateForTests();
   docCache.clear();
@@ -164,6 +166,29 @@ describe("marks in a new version of the file", () => {
     expect(isOn(now(right.id), v2.at.get(21))).toBe(true);
     expect(now(own.id).rects).toEqual(own.rects);
     expect(now(moved.id)).toMatchObject({ note: "mine", stamp: v2.stamp });
+  });
+
+  it("made before 60.0 beside a word of a justified line, are found and put on its letters", async () => {
+    const show = async (lines: string[], name: string) => {
+      const items = lines.map((text, i) => ({ text, rect: { x: 72, y: 700 - i * 14, width: 200, height: 11 } }));
+      pdf.pages = [items];
+      // The last word is set at 56 to 66 hundredths of its line, and the even spread has it at the end.
+      const at = [0, 100, 200, 300, 400, 5600, 5900, 6200, 6600];
+      pdf.content = { styles: {}, lang: null, items: items.map(({ text: str, rect: r }) => ({ str, dir: "ltr", transform: [11, 0, 0, 11, r.x, r.y], width: 200, height: 11, fontName: "f", hasEOL: true, at })) };
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: `s-${name}`, identity: `id-${name}`, pages: [{ page: 1, text: lines.join("\n"), source: "native" }] });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    const beside = (text: string, line: number, stamp: string) => Marks.addMark(PATH, { page: 1, text, rects: [{ x: 197, y: 81 + line * 14, width: 75, height: 11 }], stamp })!;
+    const lines = ["late fee", "paid sum", "each sum"];
+    await show(lines, "j1");
+    // One of a word that is there once, and nothing kept of where it stood; one of a word that is there twice, told by its place.
+    const once = beside("fee", 0, "s-j1");
+    await show(lines, "j2");
+    expect(now(once.id)).toMatchObject({ stamp: "s-j2", rects: [{ x: 184, width: 20 }] });
+    const twice = beside("sum", 2, "s-j2");
+    await locateMarks(PATH);
+    expect(now(twice.id).around).toMatchObject({ before: "latefeepaidsumeach", many: true });
   });
 
   it("follow their words when the page is cropped anew, though not a word of it moved", async () => {

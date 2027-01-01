@@ -14,6 +14,7 @@ vi.mock("./runtime", () => ({ isTauriRuntime: () => true }));
 vi.mock("./pdf-loader", () => ({
   getSharedPdfWorker: () => undefined,
   getPdfJs: async () => ({ getDocument: getDocumentMock, TextLayer: class {
+      textDivs = [];
       container: HTMLElement;
       constructor(o: { container: HTMLElement }) {
         this.container = o.container;

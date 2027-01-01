@@ -5,6 +5,7 @@
  * from the files as they are now: what was read from one that is gone, or changed since, stays until it is opened.
  */
 import { storedChats, clearChatPages } from "../chat/persist";
+import { deleteStoreFiles } from "./atomic-store";
 import { forgetIndexedDoc, indexedDocs } from "./index-store";
 import { invokeCmd } from "./invoke-cmd";
 import { readerContextStore } from "./reader-context-store";
@@ -29,6 +30,8 @@ export async function clearEncrypted(): Promise<void> {
       await clearStored(path, identity);
       await clearChatPages(path);
     }
+    // Of a damaged one begun again nothing can be picked out (60.0).
+    await deleteStoreFiles(["index-cache.json.damaged", "section-maps.json.damaged"]);
     await readerContextStore.withStoreLock(async () => {
       const store = await readerContextStore.store();
       await store.set(CLEARED_KEY, true);

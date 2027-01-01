@@ -294,7 +294,9 @@ export function usePdfViewer({
     const slot = scroller.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${curPage}"]`);
     if (!slot || slot.offsetHeight <= 0) return { page: curPage, topFraction: 0 };
     const raw = (scroller.scrollTop - slot.offsetTop) / slot.offsetHeight;
-    const topFraction = Math.min(0.98, Math.max(0, Number.isFinite(raw) ? raw : 0));
+    // Below 0 when the page before still shows above it, as in `useReadingPlace` (60.0): the counter is on the next
+    // page before the reader's line is, and Back came to that page's top.
+    const topFraction = Math.min(0.98, Math.max(-1, Number.isFinite(raw) ? raw : 0));
     return { page: curPage, topFraction };
   }, []);
 

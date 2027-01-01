@@ -1,4 +1,4 @@
-//! Where the file a record was written on is now (59.0): there, renamed, gone, or another one.
+//! Where the file a record was written on is now (59.0): there, renamed, gone, away with its drive, or another one.
 //!
 //! The marks, the record, the conversation and the reading place of a document are kept under its path, and
 //! follow its content to a new one only when the file is gone from the old. That was asked with
@@ -152,11 +152,52 @@ fn respelled(old: &Path, now: &Path) -> bool {
     }
 }
 
-/// `renamed`: it is the file open as `now`. `gone`: not there (moved, deleted, its drive away). `other`: there,
-/// with other content than `identity`. Else `there`: also when it cannot be read, and is taken for what it was.
+/// The folder of the drive, share or cloud `path` is on: where systems put those that come and go, or on Windows the
+/// root of its letter or share. `None` for a path on the disk the system is on, where that can be told.
+fn drive_of(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let parts: Vec<Component> = path.components().collect();
+    let names: Vec<&str> = parts
+        .iter()
+        .map(|c| c.as_os_str().to_str().unwrap_or(""))
+        .collect();
+    let depth = match names.as_slice() {
+        [_, "Volumes" | "mnt" | "net", ..] => 3,
+        [_, "media", ..] => 4,
+        [_, "run", "media", ..] => 5,
+        _ if matches!(parts.first(), Some(Component::Prefix(_))) => 2,
+        // Where macOS has OneDrive, Google Drive and the like.
+        _ => {
+            names
+                .windows(2)
+                .position(|w| w == ["Library", "CloudStorage"])?
+                + 3
+        }
+    };
+    Some(parts.iter().take(depth.min(parts.len() - 1)).collect())
+}
+
+/// Whether `old`, which is not there, is on a drive that is not there either (60.0). Not so when `now` is the same
+/// place on a drive under another name ("USB 1", F: for E:): that is the file.
+fn drive_away(old: &Path, now: Option<&Path>) -> bool {
+    let Some(drive) = drive_of(old).filter(|drive| !drive.exists()) else {
+        return false;
+    };
+    let there = now.and_then(|now| now.strip_prefix(drive_of(now)?).ok());
+    there.is_none() || there != old.strip_prefix(drive).ok()
+}
+
+/// `renamed`: it is the file open as `now`. `gone`: not there (moved, deleted). `away`: its drive is not there, or does
+/// not answer. `other`: there, with other content than `identity`. Else `there`: also when it cannot be read, and is
+/// taken for what it was.
 fn state_of(old: &Path, now: Option<&Path>, identity: Option<&str>) -> &'static str {
+    use std::io::ErrorKind;
     match std::fs::metadata(old) {
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return "there",
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => return "there",
+        Err(e) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return "away"
+        }
+        Err(_) if drive_away(old, now) => return "away",
         Err(_) => return "gone",
         Ok(meta) if !meta.is_file() => return "gone",
         Ok(_) => {}
@@ -217,15 +258,38 @@ pub struct Held {
     identity: Option<String>,
 }
 
+/// Whether only the name of a file is on this disk, and reading it would bring it here from iCloud or OneDrive.
+fn is_elsewhere(file: &std::fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // SF_DATALESS.
+        std::os::macos::fs::MetadataExt::st_flags(file) & 0x4000_0000 != 0
+    }
+    #[cfg(windows)]
+    {
+        // FILE_ATTRIBUTE_ RECALL_ON_DATA_ACCESS, RECALL_ON_OPEN and OFFLINE.
+        std::os::windows::fs::MetadataExt::file_attributes(file) & 0x0044_1000 != 0
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = file;
+        false
+    }
+}
+
 /// Whether the file at `path` is an encrypted PDF; `None` when it cannot be read, or has other content than `identity`.
+/// Nor is it said of one that is not on this disk (60.0): asking once of every document would download them all.
 fn encryption_of(path: &Path, identity: Option<&str>) -> Option<bool> {
     use crate::doc_check;
+    if is_elsewhere(&std::fs::metadata(path).ok()?) {
+        return None;
+    }
     let kind = doc_check::check_document(path).ok()?;
     let file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    let (is, encrypted) = doc_check::content_identity_and_encryption(file, len).ok()?;
+    let (is, markers) = doc_check::content_identity_and_markers(file, len).ok()?;
     (identity.is_none_or(|identity| identity == is))
-        .then_some(encrypted && kind == doc_check::DocumentKind::Pdf)
+        .then_some(markers.encrypted && kind == doc_check::DocumentKind::Pdf)
 }
 
 /// Which of `files` are encrypted PDFs, for text of them an earlier version wrote. `None` too for a path the reader
@@ -298,6 +362,27 @@ mod tests {
             assert_eq!(says, case["says"].as_str().unwrap(), "{}", case["why"]);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_that_is_not_there_is_away_and_a_folder_that_was_renamed_is_not() {
+        let dir = scratch("away");
+        let free = (b'D'..=b'Z')
+            .map(|c| format!("{}:\\", c as char))
+            .find(|root| !Path::new(root).exists())
+            .unwrap();
+        let old = Path::new(&free).join("w").join("report.pdf");
+        assert_eq!(state_of(&old, Some(&dir.join("report.pdf")), None), "away");
+        assert_eq!(
+            state_of(&old, Some(Path::new(r"C:\w\report.pdf")), None),
+            "gone"
+        );
+        assert_eq!(
+            state_of(&dir.join("before").join("report.pdf"), None, None),
+            "gone"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -426,6 +511,39 @@ mod tests {
                 encrypted
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Opening a file reads it once for its fingerprint; whether PageWise wrote in it was a whole read more (60.0).
+    #[test]
+    fn what_opening_a_pdf_saw_in_it_is_not_looked_for_again() {
+        let dir = scratch("evidence");
+        let path = dir.join("copy.pdf");
+        std::fs::write(&path, b"%PDF-1.7\n/NM (pagewise-m-1)\n%%EOF").unwrap();
+        let when = std::fs::metadata(&path).unwrap().modified().unwrap();
+        crate::preflight_document(&path).unwrap();
+        // Other bytes under the same stamp: who reads them again says no.
+        std::fs::write(&path, b"%PDF-1.7\n/NM (somebody-m-1)\n%%EOF").unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(when).unwrap();
+        assert!(crate::doc_check::markers_of(&path).unwrap().evidence);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The one of the three attributes a program can set. macOS lets none set its flag.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_is_not_on_this_disk_is_not_read_to_tell_whether_it_is_encrypted() {
+        let dir = scratch("elsewhere");
+        let path = dir.join("locked.pdf");
+        std::fs::write(&path, b"%PDF-1.7\ntrailer << /Encrypt 4 0 R >>").unwrap();
+        assert_eq!(encryption_of(&path, None), Some(true));
+        let set = std::process::Command::new("attrib")
+            .arg("+O")
+            .arg(&path)
+            .status();
+        assert!(set.unwrap().success());
+        assert_eq!(encryption_of(&path, None), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

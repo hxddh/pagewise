@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildScaleKey, measurePages, prerenderPageInIdle } from "../../lib/pdf";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
-import type { ZoomMode } from "../../lib/zoom";
+import { wheelZoomFactor, type ZoomMode } from "../../lib/zoom";
 import { observeSettled, paneTiming, panesSliding } from "../../lib/pane-slide";
 import { PageSlot } from "./PageSlot";
 import type { PageMarginBox } from "./PageGutter";
@@ -385,7 +385,7 @@ export function PageScroller({
     onPinchZoom?.(latestPinchScaleRef.current, true);
   });
 
-  // Trackpad pinch (`wheel` with ctrl/meta). An Effect Event reads the latest
+  // Trackpad pinch, or a mouse wheel's notch (`wheel` with ctrl/meta). An Effect Event reads the latest
   // scale and handler (42.x: they were copied into refs during render, which
   // kept the compiler off this component).
   const onPinchWheel = useEffectEvent((e: WheelEvent, node: HTMLDivElement) => {
@@ -398,12 +398,11 @@ export function PageScroller({
       x: Math.max(0, Math.min(node.clientWidth, e.clientX - rect.left)),
       y: Math.max(0, Math.min(node.clientHeight, e.clientY - rect.top)),
     };
-    const factor = Math.exp(-e.deltaY * 0.0045);
     const under = layout.scales[(pinchAnchorRef.current.page ?? page) - 1] ?? scale;
     const baseScale = pinching ? latestPinchScaleRef.current : under;
     const next = Math.min(
       MAX_ZOOM,
-      Math.max(MIN_ZOOM, Math.round(baseScale * factor * 1000) / 1000),
+      Math.max(MIN_ZOOM, Math.round(baseScale * wheelZoomFactor(e) * 1000) / 1000),
     );
     latestPinchScaleRef.current = next;
     setPinching(true);

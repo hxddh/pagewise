@@ -111,7 +111,8 @@ describe("sending while the agent is working", () => {
   it("hands the text to the running agent instead of starting a new run", () => {
     const { textarea, send, steer } = setup();
     submit(textarea);
-    expect(steer).toHaveBeenCalledWith("page 40, not 4");
+    // With the page in view, which may not be the one the question was asked on (60.0).
+    expect(steer).toHaveBeenCalledWith("page 40, not 4", 1);
     // The whole point: no second run. Restarting re-reads every page the first
     // run had already paid for.
     expect(send).not.toHaveBeenCalled();

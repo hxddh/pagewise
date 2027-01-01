@@ -43,6 +43,20 @@ export function stepZoom(current: ZoomMode, direction: 1 | -1, resolvedScale?: n
   return NUMERIC_ZOOM_STEPS[0]!;
 }
 
+/** From this much in one event it is a mouse wheel's notch; a trackpad pinch comes in many small ones. */
+const NOTCH_FROM = 40;
+
+/**
+ * What one wheel event with Ctrl or ⌘ makes of the zoom (60.0). A pinch follows the fingers. A notch comes as
+ * 100 or 120 pixels at once, which that same rule made 57%: it is a step of 12%, and two in one event are two.
+ */
+export function wheelZoomFactor({ deltaY, deltaMode }: Pick<WheelEvent, "deltaY" | "deltaMode">): number {
+  // In lines a notch is three; in pages, one.
+  const px = deltaMode === 1 ? (deltaY * 100) / 3 : deltaMode === 2 ? deltaY * 100 : deltaY;
+  if (Math.abs(px) < NOTCH_FROM) return Math.exp(-px * 0.0045);
+  return 1.12 ** (-Math.sign(px) * Math.max(1, Math.round(Math.abs(px) / 100)));
+}
+
 /**
  * The header's zoom readout (39.0): always a percentage — the scale the page is
  * drawn at, whichever mode chose it — so a reader can tell 100% from a fit.

@@ -114,9 +114,10 @@ async function findingTest(path: string, findings: readonly Finding[]) {
       const { page, rects, secondPage } = placed.anchor;
       for (const at of [{ page, rects }, ...(secondPage ? [secondPage] : [])]) {
         if (at.page !== note.page) continue;
-        // Over its words, or over their whole lines, each once, as a copy made before 55.0 has it.
+        // Over its words, by estimate in a copy made before 60.0, and over their whole lines, each once, in one before 55.0.
         const lines = at.rects.filter((r, i) => i === 0 || r.x !== at.rects[i - 1]!.x || r.y !== at.rects[i - 1]!.y);
-        if (sameSpot(lines, note.rects) || sameSpot(await quotedParts(path, at.page, at.rects), note.rects)) return true;
+        const written = [lines, ...(await Promise.all([true, false].map((measured) => quotedParts(path, at.page, at.rects, measured))))];
+        if (written.some((rects) => sameSpot(rects, note.rects))) return true;
       }
     }
     return false;

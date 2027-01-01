@@ -17,10 +17,30 @@ interface AnchoredMenuProps {
   role?: "menu" | "listbox" | "dialog";
   /** What the card is about, on screen: it does not lie over it while there is a clear place (56.0). Memoized. */
   keepClear?: () => readonly DOMRect[];
+  /** It stands over what `keepClear` names, as the actions of a selection do, and not by its anchor (60.0). */
+  over?: boolean;
 }
 
 /** What is about to be drawn is waited for this long: a mark just made is placed a moment after its card opens. */
 const CLEAR_TRIES = 12;
+/** The window's first rows are the toolbar's. */
+const TOOLBAR = 48;
+
+/** What the card stands over, or as much of it as leaves the card room in the window. */
+function wholeOf(words: () => readonly DOMRect[], card: HTMLElement) {
+  const last = { rect: new DOMRect() };
+  return {
+    getBoundingClientRect: () => {
+      const now = words();
+      if (now.length === 0) return last.rect;
+      const { left, top, right, bottom } = around(now);
+      const room = TOOLBAR + card.offsetHeight + CARD_GAP;
+      const from = bottom > window.innerHeight - room ? Math.max(top, room) : top;
+      last.rect = new DOMRect(left, from, right - left, Math.max(0, bottom - from));
+      return last.rect;
+    },
+  };
+}
 
 /** The place `clearSpot` chose, as something to anchor to: it follows the words as the page scrolls. */
 function anchorAt(spot: ClearSpot, words: () => readonly DOMRect[]) {
@@ -60,6 +80,7 @@ export function AnchoredMenu({
   align = "end",
   role = "menu",
   keepClear,
+  over = false,
 }: AnchoredMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<ClearSpot | null>(null);
@@ -94,19 +115,27 @@ export function AnchoredMenu({
         return;
       }
       if (!card || !from) return;
+      if (over) {
+        if (words.length > 0) {
+          spotRef.current = wholeOf(keepClear, card);
+          setSpot({ side: "top", along: 0 });
+        }
+        return;
+      }
       const size = { width: card.offsetWidth, height: card.offsetHeight };
       const next = clearSpot(from, size, { width: window.innerWidth, height: window.innerHeight }, words);
       spotRef.current = next && anchorAt(next, keepClear);
       setSpot(next);
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, keepClear, anchorRef, align]);
+  }, [open, keepClear, anchorRef, align, over]);
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       // Escape and outside-pointer dismissal are Radix's. What is left is the
       // cursor: Home/End/arrows move it, and Tab leaves (WAI-ARIA menu pattern).
-      if (e.key === "Tab") {
+      // A dialog's controls are walked with it (60.0).
+      if (e.key === "Tab" && role !== "dialog") {
         onClose();
         return;
       }
@@ -120,11 +149,14 @@ export function AnchoredMenu({
       const current = document.activeElement as HTMLElement | null;
       const index = current ? items.indexOf(current) : -1;
 
+      // What stands over its words is a row: left and right walk it too.
       switch (e.key) {
+        case over ? "ArrowRight" : "":
         case "ArrowDown":
           e.preventDefault();
           items[index < 0 ? 0 : (index + 1) % items.length]?.focus();
           break;
+        case over ? "ArrowLeft" : "":
         case "ArrowUp":
           e.preventDefault();
           items[index <= 0 ? items.length - 1 : index - 1]?.focus();
@@ -141,7 +173,7 @@ export function AnchoredMenu({
           break;
       }
     },
-    [getItems, onClose],
+    [getItems, onClose, role, over],
   );
 
   return (
@@ -160,10 +192,12 @@ export function AnchoredMenu({
           role={role}
           tabIndex={-1}
           side={spot?.side ?? "bottom"}
-          align={spot ? "start" : align}
+          align={spot ? (over ? "center" : "start") : align}
           sideOffset={CARD_GAP}
           collisionPadding={CARD_EDGE}
           style={{ zIndex: "var(--z-menu)" }}
+          // A portal's clicks still reach what rendered it: the page took the focus at each, which closed the card (60.0).
+          onClick={(e) => e.stopPropagation()}
           onKeyDown={onKeyDown}
           onOpenAutoFocus={(event) => {
             restoreFocusRef.current = document.activeElement as HTMLElement | null;

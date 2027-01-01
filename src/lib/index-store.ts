@@ -10,7 +10,7 @@
  * Only vision-derived text is persisted: natively extracted text is free to
  * recompute on open, so caching it would spend the size budget on nothing.
  */
-import { createAtomicStore } from "./atomic-store";
+import { createAtomicStore, deleteStoreFiles, writeAnew } from "./atomic-store";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { createStoreRuntime } from "./json-store";
 import { memoryOnly } from "./memory-only";
@@ -35,7 +35,7 @@ const VERSION = 1;
  */
 const MIGRATIONS: readonly Migration[] = [];
 
-/** Retained documents. Beyond this the least-recently-saved are dropped. */
+/** Retained documents. Beyond this the least recently read are dropped. */
 export const MAX_CACHED_INDEX_DOCS = 24;
 /** Ceiling on total retained page text, in UTF-16 code units (~2 bytes each). */
 export const MAX_INDEX_CHARS = 6_000_000;
@@ -56,6 +56,7 @@ interface StoredDoc {
   stamp: string;
   totalPages: number;
   pages: PageText[];
+  /** When it was last read or added to (60.0): of scans read once and one read every day, the daily one went first. */
   savedAt: number;
 }
 
@@ -76,6 +77,8 @@ export interface IndexCacheStats {
  * paid-for pages via last-write-wins.
  */
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
+/** A damaged file is begun again (60.0): until it was, no page was kept, and each was paid for at every opening. */
+const locked = <T>(fn: () => Promise<T>): Promise<T> => runtime.withStoreLock(() => writeAnew(STORE_PATH, runtime, fn));
 
 function isValidPage(value: unknown): value is PageText {
   if (!value || typeof value !== "object") return false;
@@ -138,7 +141,7 @@ export function docChars(doc: StoredDoc): number {
 }
 
 /**
- * Enforce the size budget: newest-saved documents win, oldest are dropped.
+ * Enforce the size budget: the last read documents win, the others are dropped.
  * `keepPath` is never evicted — it is the document that just paid for a page.
  */
 export function evictToBudget(docs: StoredDoc[], keepPath?: string): StoredDoc[] {
@@ -229,7 +232,7 @@ export async function loadIndexedPages(path: string, stamp: string, identity?: s
   try {
     // Left a moment ago, or renamed: its last pages are not in the file yet, and would be read and paid for again.
     if ([...pending].some(([p, doc]) => p === path || (identity && doc.identity === identity))) await flushIndexStore();
-    const docs = await runtime.withStoreLock(readDocs);
+    const docs = await locked(readDocs);
     let doc = docs.find((d) => d.path === path && d.stamp === stamp);
     if (!doc && identity) {
       // Touched in place (same bytes, new mtime) before moved: the entry at
@@ -237,7 +240,7 @@ export async function loadIndexedPages(path: string, stamp: string, identity?: s
       const moved = docs.find((d) => d.identity === identity && d.path === path) ?? docs.find((d) => d.identity === identity && d.path !== path);
       if (moved) {
         doc = moved;
-        await runtime.withStoreLock(async () => {
+        await locked(async () => {
           const { docs: current, newer } = await readStored();
           if (newer) return;
           const kept = current.find((d) => d.path === moved.path && d.identity === identity);
@@ -249,6 +252,11 @@ export async function loadIndexedPages(path: string, stamp: string, identity?: s
       }
     }
     if (!doc) return [];
+    readAt.set(path, Date.now());
+    if (Date.now() - doc.savedAt > NOTE_READ_MS) {
+      readToNote = true;
+      scheduleFlush();
+    }
     // Only vision-derived text is ever written here (see the module docs), so
     // the provenance is known and must travel with the text — the merge rules
     // use it to keep free re-extraction from displacing what was paid for.
@@ -270,57 +278,66 @@ type PendingDoc = {
 };
 
 const pending = new Map<string, PendingDoc>();
+/** When each document was opened in this session: written with the next page, or alone when what the file says is a day old. */
+const readAt = new Map<string, number>();
+const NOTE_READ_MS = 24 * 3_600_000;
+let readToNote = false;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let flushInFlight: Promise<void> = Promise.resolve();
+
+async function writePages(batch: readonly [string, PendingDoc][]): Promise<void> {
+  const { docs, newer } = await readStored();
+  // A later version's cache: this session's pages stay in memory and are
+  // not written (re-reading them later is the price; the later version's
+  // paid pages are the thing being kept).
+  if (newer) return;
+  const byPath = new Map(docs.map((d) => [d.path, { ...d, savedAt: Math.max(d.savedAt, readAt.get(d.path) ?? 0) }]));
+  const now = Date.now();
+
+  for (const [path, entry] of batch) {
+    const existing = byPath.get(path);
+    // A stamp change means the file was rewritten: the old pages describe
+    // different content and must not be merged into the new ones.
+    const basePages =
+      existing && existing.stamp === entry.stamp ? existing.pages : [];
+    const merged = new Map(basePages.map((p) => [p.page, p.text]));
+    for (const [page, text] of entry.pages) merged.set(page, text);
+
+    const pages = capDocPages(
+      [...merged.entries()].map(([page, text]) => ({ page, text })),
+    );
+    if (pages.length === 0) {
+      byPath.delete(path);
+      continue;
+    }
+    const identity = entry.identity ?? existing?.identity;
+    byPath.set(path, {
+      path,
+      ...(identity ? { identity } : {}),
+      stamp: entry.stamp,
+      totalPages: entry.totalPages,
+      pages,
+      savedAt: now,
+    });
+  }
+
+  const keepPath = batch.length === 1 ? batch[0]![0] : undefined;
+  await writeDocs(evictToBudget([...byPath.values()], keepPath));
+}
 
 async function flushPending(): Promise<void> {
   if (flushTimer !== null) {
     clearTimeout(flushTimer);
     flushTimer = null;
   }
-  if (pending.size === 0) return;
+  if (pending.size === 0 && !readToNote) return;
+  readToNote = false;
   const batch = [...pending.entries()];
   pending.clear();
 
   await runtime.withStoreLock(async () => {
     try {
-      const { docs, newer } = await readStored();
-      // A later version's cache: this session's pages stay in memory and are
-      // not written (re-reading them later is the price; the later version's
-      // paid pages are the thing being kept).
-      if (newer) return;
-      const byPath = new Map(docs.map((d) => [d.path, d]));
-      const now = Date.now();
-
-      for (const [path, entry] of batch) {
-        const existing = byPath.get(path);
-        // A stamp change means the file was rewritten: the old pages describe
-        // different content and must not be merged into the new ones.
-        const basePages =
-          existing && existing.stamp === entry.stamp ? existing.pages : [];
-        const merged = new Map(basePages.map((p) => [p.page, p.text]));
-        for (const [page, text] of entry.pages) merged.set(page, text);
-
-        const pages = capDocPages(
-          [...merged.entries()].map(([page, text]) => ({ page, text })),
-        );
-        if (pages.length === 0) {
-          byPath.delete(path);
-          continue;
-        }
-        const identity = entry.identity ?? existing?.identity;
-        byPath.set(path, {
-          path,
-          ...(identity ? { identity } : {}),
-          stamp: entry.stamp,
-          totalPages: entry.totalPages,
-          pages,
-          savedAt: now,
-        });
-      }
-
-      const keepPath = batch.length === 1 ? batch[0]![0] : undefined;
-      await writeDocs(evictToBudget([...byPath.values()], keepPath));
+      await writeAnew(STORE_PATH, runtime, () => writePages(batch));
     } catch {
       // Persisting is best-effort — a failed write must never surface as an
       // indexing error. But these pages were paid for, so put them back in the
@@ -398,7 +415,7 @@ if (typeof window !== "undefined") {
 export async function getIndexCacheStats(): Promise<IndexCacheStats> {
   await flushIndexStore();
   try {
-    const docs = await runtime.withStoreLock(readDocs);
+    const docs = await locked(readDocs);
     let pages = 0;
     let chars = 0;
     for (const doc of docs) {
@@ -411,7 +428,7 @@ export async function getIndexCacheStats(): Promise<IndexCacheStats> {
   }
 }
 
-export const indexedDocs = () => runtime.withStoreLock(readDocs);
+export const indexedDocs = () => locked(readDocs);
 
 export async function clearIndexCache(): Promise<void> {
   if (flushTimer !== null) {
@@ -419,19 +436,15 @@ export async function clearIndexCache(): Promise<void> {
     flushTimer = null;
   }
   pending.clear();
-  await runtime.withStoreLock(async () => {
-    try {
-      await writeDocs([]);
-    } catch {
-      // Nothing actionable — the user can retry from Settings.
-    }
-  });
+  // When it fails the user can retry from Settings.
+  await locked(() => writeDocs([])).catch(() => {});
+  await deleteStoreFiles([`${STORE_PATH}.damaged`]).catch(() => {});
 }
 
 /** Drop one document's cached index. It throws when that fails: text that had to go is still there. */
 export async function forgetIndexedDoc(path: string, identity?: string): Promise<void> {
   pending.delete(path);
-  await runtime.withStoreLock(async () => {
+  await locked(async () => {
     const docs = await readDocs();
     const next = docs.filter((d) => d.path !== path && (!identity || d.identity !== identity));
     if (next.length !== docs.length) await writeDocs(next);
@@ -460,22 +473,19 @@ export async function forgetIndexedPages(path: string, pages: number[]): Promise
     for (const page of drop) buffered.pages.delete(page);
     if (buffered.pages.size === 0) pending.delete(path);
   }
-  await runtime.withStoreLock(async () => {
-    try {
-      const docs = await readDocs();
-      const doc = docs.find((d) => d.path === path);
-      if (!doc) return;
-      const kept = doc.pages.filter((p) => !drop.has(p.page));
-      if (kept.length === doc.pages.length) return;
-      const next =
-        kept.length === 0
-          ? docs.filter((d) => d.path !== path)
-          : docs.map((d) => (d.path === path ? { ...d, pages: kept } : d));
-      await writeDocs(next);
-    } catch {
-      // Best-effort.
-    }
-  });
+  // Best-effort.
+  await locked(async () => {
+    const docs = await readDocs();
+    const doc = docs.find((d) => d.path === path);
+    if (!doc) return;
+    const kept = doc.pages.filter((p) => !drop.has(p.page));
+    if (kept.length === doc.pages.length) return;
+    const next =
+      kept.length === 0
+        ? docs.filter((d) => d.path !== path)
+        : docs.map((d) => (d.path === path ? { ...d, pages: kept } : d));
+    await writeDocs(next);
+  }).catch(() => {});
 }
 
 /** Test seam — resets module state between cases. */
@@ -485,6 +495,8 @@ export function __resetIndexStoreForTests(): void {
     flushTimer = null;
   }
   pending.clear();
+  readAt.clear();
+  readToNote = false;
   identityByPath.clear();
   runtime.resetStore();
   runtime.resetLock();

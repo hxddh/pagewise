@@ -26,9 +26,8 @@ describe("locateQuote", () => {
   });
 
   it("finds a quote broken across lines", () => {
-    // The limit `matchingItems` documents and accepts — "a phrase broken across
-    // two lines matches neither" — is exactly what a sentence-long piece of
-    // evidence always is, so this is the case that has to work.
+    // A sentence-long piece of evidence is always broken across lines, so this
+    // is the case that has to work.
     const items = [run("Revenue fell by twelve", 700), run("percent in the second half.", 686)];
     const out = locateQuote(items, "fell by twelve percent in the second half");
     expect(out.status).toBe("located");

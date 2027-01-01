@@ -68,7 +68,7 @@ export interface PageRuns {
 
 /** Page runs in flight or fetched, by `anchorKey(path, page)`. Filled by `pageRuns`. */
 export const itemCache = new Map<string, Promise<PageRuns>>();
-const placementCache = new Map<string, FindingPlacement>();
+const placementCache = new Map<string, { placement: FindingPlacement; judged: readonly unknown[] }>();
 const placementListeners = new Set<() => void>();
 let placementRev = 0;
 
@@ -94,10 +94,15 @@ export function anchorKey(path: string, page: number | string): string {
   return `${path} ${page}`;
 }
 
-/** Record the placement `placeFinding` resolved, and tell the subscribers. */
-export function storePlacement(path: string, findingId: string, placement: FindingPlacement): void {
-  placementCache.set(anchorKey(path, findingId), placement);
+/** Record the placement `placeFinding` resolved, with what it was judged on, and tell the subscribers. */
+export function storePlacement(path: string, findingId: string, placement: FindingPlacement, judged: readonly unknown[]): void {
+  placementCache.set(anchorKey(path, findingId), { placement, judged });
   emitPlacementChange();
+}
+
+/** The last placement with what it was judged on, for `placeFinding` to say whether it still holds. */
+export function judgedPlacement(path: string, findingId: string) {
+  return placementCache.get(anchorKey(path, findingId));
 }
 
 /** Drop cached runs and placements. Called when the open document changes. */
@@ -134,7 +139,7 @@ onOcrTextReplaced((path) => clearFindingAnchors(path));
  */
 export function cachedPlacement(path: string, findingId: string, asOf?: unknown): FindingPlacement | null {
   void asOf; // `placementsRevision()` as a memoized caller read it (`getFindings`)
-  return placementCache.get(anchorKey(path, findingId)) ?? null;
+  return placementCache.get(anchorKey(path, findingId))?.placement ?? null;
 }
 
 /** `pageRuns`, loading the locator on first use. For modules the app shell imports. */

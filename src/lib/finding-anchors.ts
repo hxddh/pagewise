@@ -35,6 +35,7 @@ import { ocrEnabled, ocrPage } from "./ocr/ocr-service";
 import {
   anchorKey,
   itemCache,
+  judgedPlacement,
   storePlacement,
   type FindingAnchor,
   type FindingPlacement,
@@ -133,9 +134,49 @@ export function pageRuns(path: string, page: number): Promise<PageRuns> {
  * withhold the accusation.
  */
 export async function placeFinding(path: string, finding: Finding): Promise<FindingPlacement> {
-  const placement = await resolvePlacement(path, finding);
-  storePlacement(path, finding.id, placement);
+  const kept = judgedPlacement(path, finding.id);
+  if (kept && (await stillHolds(path, finding, kept.judged))) return kept.placement;
+  const judged: unknown[] = wordingOf(finding);
+  const placement = await resolvePlacement(path, finding, judged);
+  storePlacement(path, finding.id, placement, judged);
   return placement;
+}
+
+/** What a placement was worked out from: the finding's words, then for each page read, its runs and the text that says what is struck. */
+const wordingOf = (f: Finding): unknown[] => [f.claim, f.evidence, f.value, f.pages.join()];
+const pageAsRead = (path: string, page: number, runs: PageRuns): unknown[] => {
+  const doc = docCache.get(path);
+  return [page, runs, doc?.pages?.find((p) => p.page === page)?.text, doc?.annotations];
+};
+
+/**
+ * Whether all of that is still so (60.0). Opening a record of 500 findings worked every placement
+ * out again, in one task of over a second. The runs are compared by identity: a page read again —
+ * by OCR, after a reload, or because it gave no words — has new ones, and its findings are judged anew.
+ */
+async function stillHolds(path: string, finding: Finding, judged: readonly unknown[]): Promise<boolean> {
+  const now = wordingOf(finding);
+  if (now.some((v, i) => v !== judged[i])) return false;
+  for (let i = now.length; i < judged.length; i += 4) {
+    const page = judged[i] as number;
+    if (pageAsRead(path, page, await pageRuns(path, page)).some((v, k) => v !== judged[i + k])) return false;
+  }
+  return true;
+}
+
+/** How long findings are judged for before the window gets its turn. */
+const SLICE_MS = 12;
+let sliceStart = 0;
+let turn: Promise<void> = Promise.resolve();
+
+/** One finding after another, and a pause once a slice is used up: with the runs in memory nothing else would break them up (60.0). */
+function myTurn(): Promise<void> {
+  turn = turn.then(async () => {
+    if (performance.now() - sliceStart < SLICE_MS) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    sliceStart = performance.now();
+  });
+  return turn;
 }
 
 /** The placement of a claim its passage disagrees with, or null when nothing was found against it. */
@@ -149,7 +190,7 @@ function mismatchOf(anchor: FindingAnchor, passage: string, { hard, wording }: C
  * checks a draft that may never be written, and storing it left a
  * `draft-…` entry per call and woke every placement subscriber.
  */
-export async function resolvePlacement(path: string, finding: Finding): Promise<FindingPlacement> {
+export async function resolvePlacement(path: string, finding: Finding, judged: unknown[] = []): Promise<FindingPlacement> {
   const quote = finding.evidence.trim();
   if (!quote) return { status: "uncheckable" };
 
@@ -158,6 +199,8 @@ export async function resolvePlacement(path: string, finding: Finding): Promise<
   let sawRecognised = false;
   for (const page of finding.pages) {
     const runs = await pageRuns(path, page);
+    await myTurn();
+    judged.push(...pageAsRead(path, page, runs));
     // Among active (unstruck) runs first on revised pages, falling back to raw runs flagged `struckOnly` (42.0).
     const { outcome, items, matched, struckOnly, struckWords } = locateOnPage(path, page, runs.items, quote);
     if (outcome.status === "located") {

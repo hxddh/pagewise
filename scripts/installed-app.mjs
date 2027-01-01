@@ -22,14 +22,18 @@ const isMark = (r, g, b) => r > 170 && g < 90 && b > 90 && b < 230 && r - g > 11
 /** Share of the screen it must cover: a fit-width page covers far more, a stray icon far less. */
 const MIN_SHARE = 0.02;
 
-export function fixturePdf() {
+/** `marked`: with a highlight over its heading, as "PDF with evidence" writes one (`annotate.rs`), for `installed-journey.mjs` (60.0). */
+export function fixturePdf({ marked = false } = {}) {
   const content = "0.85 0.05 0.60 rg 72 72 468 560 re f 0 g BT /F1 28 Tf 72 690 Td (PageWise installed-app check) Tj ET";
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >>${marked ? " /Annots [6 0 R]" : ""} >>`,
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...(marked
+      ? ["<< /Type /Annot /Subtype /Highlight /Rect [72 684 440 714] /QuadPoints [72 714 440 714 72 684 440 684] /C [1 0.82 0.2] /F 4 /P 3 0 R /NM (pagewise-m-journey) /T (Reader \\267 PageWise) /Contents (Kept) >>"]
+      : []),
   ];
   let pdf = "%PDF-1.4\n";
   const offsets = objects.map((body, i) => {

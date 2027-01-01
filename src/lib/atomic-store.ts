@@ -169,21 +169,22 @@ export function setStoreFileAside(name: string): Promise<void> {
 
 /**
  * Run `write`; when the file is damaged, move it aside and run it again on a new one. For what the reader can choose
- * again and for unfinished words: refusing every later change of those left no way out but the file itself.
+ * again, for unfinished words and, since 60.0, for what reading makes again: refusing every later change of those left
+ * no way out but the file itself.
  */
-export async function writeAnew(file: string, runtime: { resetStore(): void }, write: () => Promise<void>): Promise<void> {
+export async function writeAnew<T>(file: string, runtime: { resetStore(): void }, write: () => Promise<T>): Promise<T> {
   try {
-    await write();
+    return await write();
   } catch (err) {
     if (!(err instanceof StoreUnreadableError)) throw err;
     await setStoreFileAside(file);
     runtime.resetStore();
-    await write();
+    return write();
   }
 }
 
-/** The stores that keep backups (`store_io.rs` BACKED_UP, 38.0; the conversation index since 39.0). */
-export const BACKED_UP_STORES: readonly string[] = ["marks.json", "findings.json", "pagewise-v3-chats.json"];
+/** The stores that keep backups (`store_io.rs` BACKED_UP, 38.0; the conversation index since 39.0, what the reader wrote about themselves since 60.0). */
+export const BACKED_UP_STORES: readonly string[] = ["marks.json", "findings.json", "pagewise-v3-chats.json", "reader-context.json"];
 
 /** Generations of backup a store in `BACKED_UP_STORES` keeps (`store_io.rs` BACKUP_GENERATIONS). */
 export const BACKUP_GENERATIONS = 5;

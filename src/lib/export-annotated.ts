@@ -128,7 +128,7 @@ export function markAnnotations(marks: readonly Mark[], stamp: string, labels: A
     }));
 }
 
-/** Over the words and not their lines (55.0). What is written lies on them by estimate: the page may never have been drawn. */
+/** Over the words and not their lines (55.0). */
 export async function quotedAnchor(path: string, anchor: FindingAnchor): Promise<FindingAnchor> {
   const { page, secondPage } = anchor;
   return {

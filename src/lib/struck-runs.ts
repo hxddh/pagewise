@@ -291,10 +291,3 @@ export function locateAcrossOnPagesWithItems(
   const found = locateAcrossPages(itemsA, itemsB, quote);
   return found ? { located: found, itemsA, itemsB } : null;
 }
-
-/** `locateAcrossPages` from `page` onto the next, with `locateOnPage`'s retry without struck-out words (v31.1). */
-export function locateAcrossOnPages(
-  path: string | undefined, page: number, itemsA: readonly TextItemRect[], itemsB: readonly TextItemRect[], quote: string,
-): CrossPageLocated | null {
-  return locateAcrossOnPagesWithItems(path, page, itemsA, itemsB, quote)?.located ?? null;
-}

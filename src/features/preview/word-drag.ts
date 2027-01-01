@@ -9,6 +9,8 @@
  * engine that has begun one goes on ending it by its own rule; double and triple clicks stay the engine's.
  */
 
+import { lettersBox } from "../../lib/letter-places";
+
 export interface Run {
   l: number;
   r: number;
@@ -102,7 +104,8 @@ function offsetAt(node: Text, x: number): number {
   const reach = (i: number) => {
     range.setEnd(node, i);
     if (i === 0) return rtl ? -span.getBoundingClientRect().right : span.getBoundingClientRect().left;
-    return rtl ? -range.getBoundingClientRect().left : range.getBoundingClientRect().right;
+    const box = lettersBox(range) ?? range.getBoundingClientRect();
+    return rtl ? -box.left : box.right;
   };
   let [lo, hi] = [0, node.length];
   while (lo < hi) {

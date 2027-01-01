@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import { rehypeCaret, rehypeNumberColumns } from "../lib/rehype-answer";
 import remarkGfm from "remark-gfm";
 import { askToOpenLink } from "../lib/open-link";
 import { isSafeLink, schemeOf } from "../lib/safe-link";
@@ -66,6 +67,8 @@ const SAFE_IMG_SCHEMES = ["asset:", "data:"];
 // `remarkPageRefs` leaves links alone.
 const remarkPlugins = [remarkGfm, remarkMath, remarkCitations, remarkPageRefs, remarkMathPunctuation];
 const fastTailPlugins = [remarkMath, remarkCitations, remarkPageRefs, remarkMathPunctuation];
+const rehypePlugins = [rehypeNumberColumns];
+const tailRehypePlugins = [rehypeNumberColumns, rehypeCaret];
 const GFM_SYNTAX_RE = /[|~^[\]]|https?:|www\./i;
 
 /**
@@ -88,56 +91,12 @@ const GFM_SYNTAX_RE = /[|~^[\]]|https?:|www\./i;
 const urlTransform = (url: string) =>
   url.startsWith(PAGE_REF_SCHEME) || url.startsWith(CITATION_SCHEME) ? url : defaultUrlTransform(url);
 
-/** The plain text of a cell's children, for the numeric-column test below. */
-function textOf(children: ReactNode): string {
-  if (typeof children === "string" || typeof children === "number") return String(children);
-  if (Array.isArray(children)) return children.map(textOf).join("");
-  if (children && typeof children === "object" && "props" in children) {
-    return textOf((children as { props?: { children?: ReactNode } }).props?.children);
-  }
-  return "";
-}
-
-/**
- * Does this cell hold a number, and nothing else worth reading?
- *
- * CSS cannot tell a numeric column from a prose one, so the alignment is
- * decided here instead: currency, sign, thousands separators, percent, and a
- * short unit are allowed; anything with letters in the value (a date, a name, a
- * phrase) is not, because right-aligning "as agreed" is worse than leaving it.
- */
-function isNumericCell(children: ReactNode): boolean {
-  const text = textOf(children).trim();
-  if (!text || text.length > 24) return false;
-  return /^[¥$€£₩]?\s*-?\d[\d,._\s]*\s*%?$/.test(text);
-}
-
-type CellProps = { children?: ReactNode; node?: unknown };
-
-function TableCell({ children, node: _node, className, ...rest }: CellProps & { className?: string }) {
-  const numeric = isNumericCell(children);
-  return (
-    <td {...rest} className={[className, numeric ? "md-num" : ""].filter(Boolean).join(" ") || undefined}>
-      {children}
-    </td>
-  );
-}
-
-function TableHeadCell({ children, node: _node, className, ...rest }: CellProps & { className?: string }) {
-  const numeric = isNumericCell(children);
-  return (
-    <th {...rest} className={[className, numeric ? "md-num" : ""].filter(Boolean).join(" ") || undefined}>
-      {children}
-    </th>
-  );
-}
-
 /**
  * A wrapper that scrolls, so a wide table scrolls itself rather than the panel
  * (or the window) — the failure a fixed-width reading column would otherwise
  * make routine.
  */
-function TableWrap({ children, node: _node, ...rest }: CellProps) {
+function TableWrap({ children, node: _node, ...rest }: { children?: ReactNode; node?: unknown }) {
   return (
     <div className="md-table-wrap">
       <table {...rest}>{children}</table>
@@ -242,8 +201,6 @@ const markdownComponents = {
   img: SafeImg,
   span: CiteClaimSpan,
   table: TableWrap,
-  td: TableCell,
-  th: TableHeadCell,
 };
 
 /** Every way to follow a link asks first (54.0): a click, Return on it, and the middle button, which is no click. */
@@ -349,7 +306,7 @@ export function splitStreamingMarkdown(text: string): { stable: string; tail: st
 const ParsedMarkdown = memo(function ParsedMarkdown({ text }: { text: string }) {
   if (!text) return null;
   return (
-    <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents} urlTransform={urlTransform}>
+    <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents} urlTransform={urlTransform}>
       {text}
     </ReactMarkdown>
   );
@@ -368,7 +325,7 @@ const ParsedTail = memo(function ParsedTail({ text }: { text: string }) {
   if (!text) return null;
   const plugins = GFM_SYNTAX_RE.test(text) ? remarkPlugins : fastTailPlugins;
   return (
-    <ReactMarkdown remarkPlugins={plugins} components={tailComponents} urlTransform={urlTransform}>
+    <ReactMarkdown remarkPlugins={plugins} rehypePlugins={tailRehypePlugins} components={tailComponents} urlTransform={urlTransform}>
       {text}
     </ReactMarkdown>
   );
@@ -400,7 +357,6 @@ function MarkdownInner({ children, live = false }: MarkdownProps) {
       {tail ? (
         <span className="markdown-stream-tail">
           <ParsedTail text={tail} />
-          <span className="markdown-stream-caret" aria-hidden />
         </span>
       ) : null}
     </div>

@@ -66,8 +66,7 @@ async function timeOpen(page, wantTurns) {
   const times = await page.evaluate(
     (turns) =>
       new Promise((done, fail) => {
-        // What `perf-probe` calls the first raster is the canvas getting its size, as a paint
-        // starts. `picture` is when there is something on it: a downsampled copy that is not one colour.
+        // `raster` is the canvas being there, as a paint starts. `picture` is when there is something on it: a downsampled copy that is not one colour.
         const small = Object.assign(document.createElement("canvas"), { width: 48, height: 48 }).getContext("2d", { willReadFrequently: true });
         const drawn = () => {
           const c = document.querySelector(".pdf-page-slot canvas");

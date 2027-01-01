@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { docCache } from "./doc-cache";
-import { locateAcrossOnPages, locateOnPage } from "./struck-runs";
+import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
 import { locateAcrossPages } from "./quote-locate";
 import type { TextItemRect } from "./types";
 
@@ -59,16 +59,16 @@ describe("locateOnPage (v31 R-02)", () => {
   });
 });
 
-describe("locateAcrossOnPages (v31.1)", () => {
+describe("locateAcrossOnPagesWithItems (v31.1)", () => {
   it("finds a quote across a page break that left out a struck word, as locateOnPage does on one page", () => {
     revisedPage(["Either party may terminate this <s>Lease</s> Agreement by giving", "ninety days written notice to the other party."]);
     const a = [run("Either party may terminate this Lease Agreement by giving")];
     const b = [run("ninety days written notice to the other party.")];
     const quote = "… terminate this Agreement by giving ninety days written notice";
     expect(locateAcrossPages(a, b, quote)).toBeNull();
-    const found = locateAcrossOnPages(PATH, 1, a, b, quote);
+    const found = locateAcrossOnPagesWithItems(PATH, 1, a, b, quote)?.located;
     expect(found?.status).toBe("located");
     expect(found?.first.rects).toEqual([a[0]!.rect]);
-    expect(locateAcrossOnPages(PATH, 1, a, b, "terminate this Agreement by giving sixty days written notice")).toBeNull();
+    expect(locateAcrossOnPagesWithItems(PATH, 1, a, b, "terminate this Agreement by giving sixty days written notice")).toBeNull();
   });
 });
