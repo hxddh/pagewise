@@ -14,6 +14,8 @@ interface MarkLayerProps {
   revision: number;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+  /** Delete, on a mark the keyboard is at (60.0). */
+  onRemove?: (mark: Mark) => void;
 }
 
 interface PlacedMark {
@@ -32,7 +34,7 @@ interface PlacedMark {
  * bottom. Sending a mark through the bottom-left conversion drew every one of
  * them mirrored about the middle of the page.
  */
-export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLayerProps) {
+export function MarkLayer({ path, page, revision, selectedId, onSelect, onRemove }: MarkLayerProps) {
   const { t } = useI18n();
   const [placed, setPlaced] = useState<PlacedMark[]>([]);
   const hovered = useSyncExternalStore(subscribeHoveredHighlight, getHoveredHighlight);
@@ -78,7 +80,7 @@ export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLa
           <button
             key={`${mark.id}-${i}`}
             type="button"
-            data-mark-id={i === 0 ? mark.id : undefined}
+            data-mark-id={mark.id}
             // A region mark is an outline, not a wash: filling it would hide
             // the figure the reader boxed in order to see it.
             className={`pdf-mark ${lost ? "pdf-mark-unplaced" : `pdf-mark-${mark.kind ?? "text"} pdf-mark-color-${mark.color ?? "yellow"}`}${
@@ -103,6 +105,11 @@ export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLa
               // should not also start one.
               e.stopPropagation();
               onSelect(mark.id === selectedId ? null : mark.id);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Delete" && e.key !== "Backspace") return;
+              e.preventDefault();
+              onRemove?.(mark);
             }}
           />
         ));

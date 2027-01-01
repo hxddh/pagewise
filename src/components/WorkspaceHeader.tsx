@@ -26,6 +26,7 @@ import { Button } from "./ui/Button";
 import { IconChevronLeft, IconChevronRight } from "./Icon";
 import { Input } from "./ui/Field";
 import { ListRow } from "./ui/ListRow";
+import { requestOpenDocSearch } from "../lib/events";
 import { Tabs } from "./ui/Tabs";
 import { focusReader } from "../lib/preview-actions";
 import { labelForPage, pageForLabel } from "../lib/page-labels";
@@ -662,8 +663,15 @@ export function WorkspaceHeader({
             anchorRef={moreBtnRef}
             className="anchored-popover"
           >
-            {/* What has no other home (39.0): search is ⌘F, the sidebar and the assistant have
+            {/* What has no other home (39.0), and Find, which had none but its key (60.0): the sidebar and the assistant have
                 header buttons, zoom is the page pill, the pages left to read are on the reading line. */}
+            <ListRow
+              role="menuitem"
+              data-command="search-doc"
+              label={t("nativeMenu.search-doc")}
+              trailing={<kbd>{mod + "F"}</kbd>}
+              onClick={run(() => requestOpenDocSearch())}
+            />
             {onToggleRegionMode && (
               <ListRow
                 role="menuitem"

@@ -7,8 +7,6 @@ import {
   getMarks,
   MAX_NOTE_TEXT,
   noteEditDone,
-  removeMark,
-  restoreMark,
   setMarkColor,
   setMarkNote,
   type Mark,
@@ -27,6 +25,8 @@ import { citationLabel } from "../../lib/remark-citations";
 import { TRUST_TEXT, longText, stateKey, type TrustReason } from "../../lib/trust-text";
 import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
+import { takeMarkOff } from "../../lib/mark-removal";
+import { joinBrokenWords } from "../../lib/quoted-draft";
 import { Copy, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
@@ -71,6 +71,8 @@ interface PageGutterProps {
   totalPages: number;
   /** Currently selected mark, to open its note popover beside its margin entry. */
   selectedMarkId?: string | null;
+  /** The mark picked to write its note, by N or its menu (60.0). */
+  writeNoteOf?: string | null;
   /** Open document stamp, to surface when a mark predates a modified file. */
   currentStamp?: string;
   /** Dismiss the active mark note popover. */
@@ -169,11 +171,14 @@ function MarkNotePopoverBody({
   path,
   mark,
   currentStamp,
+  write,
   onClose,
   onFollowUp,
 }: {
   path: string;
   mark: Mark;
+  /** Opened to write its note: the box is there and has the keys. */
+  write: boolean;
   currentStamp: string;
   onClose: () => void;
   onFollowUp?: (seed: string) => void;
@@ -182,7 +187,7 @@ function MarkNotePopoverBody({
   const toast = useOptionalToast();
   const [note, setNote] = useState(mark.note);
   /** The note's box is open: there is a note, or the reader wants one. */
-  const [writing, setWriting] = useState(Boolean(mark.note));
+  const [writing, setWriting] = useState(write || Boolean(mark.note));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // What the note says now, for the save on close. Copied after commit, not
   // during render (42.x: the compiler refuses a render-time ref write).
@@ -238,18 +243,28 @@ function MarkNotePopoverBody({
 
   const remove = () => {
     save();
-    removeMark(path, mark.id);
-    toast?.showToast(t("toast.markDeleted"), "default", {
-      label: t("nativeMenu.undo"),
-      onClick: () => {
-        restoreMark(path, { ...mark, note: kept.current });
-      },
-    });
+    takeMarkOff(path, { ...mark, note: kept.current }, t, toast?.showToast);
     onClose();
   };
 
+  const startNote = () => {
+    setWriting(true);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+  useEffect(() => {
+    if (write) requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [write]);
+  // The mark is what is picked: the keys that act on it do, wherever in its bar the focus is.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.target === textareaRef.current || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key !== "Delete" && e.key !== "Backspace" && e.key.toLowerCase() !== "n") return;
+    e.preventDefault();
+    if (e.key.toLowerCase() === "n") startNote();
+    else remove();
+  };
+
   return (
-    <>
+    <div onKeyDown={onKeyDown}>
       {currentStamp && mark.stamp && mark.stamp !== currentStamp && <p className="mark-stale-note">{t("marks.staleMark")}</p>}
       {writing && (
         <TextArea
@@ -309,10 +324,7 @@ function MarkNotePopoverBody({
           variant="ghost"
           size="md"
           aria-pressed={writing}
-          onClick={() => {
-            setWriting(true);
-            requestAnimationFrame(() => textareaRef.current?.focus());
-          }}
+          onClick={startNote}
         >
           {t("marks.note")}
         </Button>
@@ -330,7 +342,7 @@ function MarkNotePopoverBody({
           </Button>
         )}
         {mark.text && (
-          <Button variant="ghost" size="md" icon title={t("agent.copy")} aria-label={t("agent.copy")} onClick={() => void navigator.clipboard.writeText(mark.text).catch(() => toast?.showToast(t("toast.copyFailed"), "error"))}>
+          <Button variant="ghost" size="md" icon title={t("agent.copy")} aria-label={t("agent.copy")} onClick={() => void navigator.clipboard.writeText(joinBrokenWords(mark.text)).catch(() => toast?.showToast(t("toast.copyFailed"), "error"))}>
             <Copy size={15} aria-hidden />
           </Button>
         )}
@@ -338,7 +350,7 @@ function MarkNotePopoverBody({
           <Trash2 size={15} aria-hidden />
         </Button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -352,6 +364,7 @@ export const PageGutter = memo(function PageGutter({
   notes,
   totalPages,
   selectedMarkId = null,
+  writeNoteOf = null,
   currentStamp = "",
   onCloseMark,
   onSelectMark,
@@ -557,6 +570,7 @@ export const PageGutter = memo(function PageGutter({
         path={path}
         mark={selectedMark}
         currentStamp={currentStamp}
+        write={writeNoteOf === selectedMark.id}
         onClose={() => onCloseMark?.()}
         onFollowUp={onFollowUp}
       />

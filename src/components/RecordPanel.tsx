@@ -38,7 +38,8 @@ import {
   placementsRevision,
   subscribePlacements,
 } from "../lib/finding-anchors";
-import { getMarks, marksAreStale, removeAssistantMarks, removeMark, restoreMark, restoreMarks, type Mark } from "../lib/mark-store";
+import { getMarks, marksAreStale, removeAssistantMarks, restoreMarks, type Mark } from "../lib/mark-store";
+import { takeMarkOff } from "../lib/mark-removal";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
 import type { AskedTask } from "../lib/asked-task";
@@ -52,7 +53,7 @@ import { Button } from "./ui/Button";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
 import { EmptyState } from "./EmptyState";
-import { Input } from "./ui/Field";
+import { Input, TextArea } from "./ui/Field";
 import { Markdown } from "./Markdown";
 import type { ChecklistTask } from "../lib/checklist-task";
 
@@ -785,13 +786,7 @@ function MarksSection({
                 aria-label={t("marks.delete")}
                 onClick={() => {
                   setHoveredHighlight(null);
-                  removeMark(path, mark.id);
-                  toast?.showToast(t("toast.markDeleted"), "default", {
-                    label: t("nativeMenu.undo"),
-                    onClick: () => {
-                      restoreMark(path, mark);
-                    },
-                  });
+                  takeMarkOff(path, mark, t, toast?.showToast);
                 }}
               >
                 <Trash2 size={13} />
@@ -879,8 +874,9 @@ function RecordEntry({
             submitEdit();
           }}
         >
-          <Input
+          <TextArea
             size="sm"
+            rows={Math.min(8, Math.max(2, Math.ceil(draft.length / 44)))}
             value={draft}
             aria-label={t("record.claimLabel")}
             autoFocus={opened}
@@ -890,7 +886,12 @@ function RecordEntry({
             }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              if (e.key === "Escape") close();
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+              // What was typed is not thrown away by it: that is Cancel's (60.0).
+              if (e.key === "Escape" && kept === undefined) close();
             }}
           />
           <div className="record-edit-actions">

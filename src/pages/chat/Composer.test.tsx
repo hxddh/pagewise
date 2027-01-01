@@ -69,6 +69,10 @@ describe("Composer", () => {
     const { view } = setup({ busy: true, draft: "", onStop });
     fireEvent.click(view.getByRole("button", { name: "agent.stop" }));
     expect(onStop).toHaveBeenCalled();
+    // The button goes with the run: the keys stay in the box, and there Escape stops it too (60.0).
+    expect(document.activeElement).toBe(view.container.querySelector("textarea"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(onStop).toHaveBeenCalledTimes(2);
 
     view.rerender(
       <Composer

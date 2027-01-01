@@ -221,6 +221,12 @@
   background: color-mix(in srgb, var(--mark-wash) var(--mark-lit), transparent);
 }
 
+/* Picked, as anything is on this system (60.0). */
+.pdf-mark.pdf-mark-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .pdf-mark-region:hover,
 .pdf-mark-region:focus-visible,
 .pdf-mark-region.pdf-mark-selected,

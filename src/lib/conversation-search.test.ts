@@ -58,3 +58,8 @@ describe("searchMessages", () => {
   });
 });
 
+it("keeps the words written after a correction out of the bullet it broke off (60.0)", () => {
+  const text = (t: string) => ({ type: "text", text: t });
+  const parts = [text("- It rose in"), { type: "steering-message", id: "s1", parts: [text("only 2024")] }, text("In 2024 it fell.")];
+  expect(visibleText({ id: "a", role: "assistant", parts } as unknown as UIMessage)).toBe("- It rose in\n\nIn 2024 it fell.");
+});

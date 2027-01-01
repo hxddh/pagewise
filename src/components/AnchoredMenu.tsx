@@ -134,7 +134,8 @@ export function AnchoredMenu({
     (e: React.KeyboardEvent) => {
       // Escape and outside-pointer dismissal are Radix's. What is left is the
       // cursor: Home/End/arrows move it, and Tab leaves (WAI-ARIA menu pattern).
-      if (e.key === "Tab") {
+      // A dialog's controls are walked with it (60.0).
+      if (e.key === "Tab" && role !== "dialog") {
         onClose();
         return;
       }
@@ -148,11 +149,14 @@ export function AnchoredMenu({
       const current = document.activeElement as HTMLElement | null;
       const index = current ? items.indexOf(current) : -1;
 
+      // What stands over its words is a row: left and right walk it too.
       switch (e.key) {
+        case over ? "ArrowRight" : "":
         case "ArrowDown":
           e.preventDefault();
           items[index < 0 ? 0 : (index + 1) % items.length]?.focus();
           break;
+        case over ? "ArrowLeft" : "":
         case "ArrowUp":
           e.preventDefault();
           items[index <= 0 ? items.length - 1 : index - 1]?.focus();
@@ -169,7 +173,7 @@ export function AnchoredMenu({
           break;
       }
     },
-    [getItems, onClose],
+    [getItems, onClose, role, over],
   );
 
   return (

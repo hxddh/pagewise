@@ -19,6 +19,7 @@ import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { subscribeWaitingSteer, waitingSteer } from "../../lib/agent-steering";
 import { requestOpenDocSearch } from "../../lib/events";
 import { CitationContext, type CitationEnv } from "../../components/CitationChip";
+import { isAppNote } from "../../lib/citation-fixes";
 import { focusReader } from "../../lib/preview-actions";
 
 /** The Living Margin's ask bar when the chat column is closed, and the answer it got. */
@@ -71,7 +72,9 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
   const { quote, rest } = splitQuote(ask.draft);
   // Said to the run and not taken yet (58.0): the box is empty again, and nothing said that it was heard.
   const said = useSyncExternalStore(subscribeWaitingSteer, waitingSteer);
-  const saidNow = ask.busy && said.length > 0 ? `${t("agent.steerSaid")} ${said.map((text) => splitQuote(shownWords(text, t)).rest).join(" ")}` : "";
+  const taken = reply?.parts?.flatMap((p) => (p.type === "steering-message" && !isAppNote(p.id) ? [p.parts.map((x) => (x.type === "text" ? x.text : "")).join(" ").trim()] : [])) ?? [];
+  const wordsOf = (texts: readonly string[]) => `${t("agent.steerSaid")} ${texts.map((text) => splitQuote(shownWords(text, t)).rest).join(" ")}`;
+  const saidNow = ask.busy && said.length > 0 ? wordsOf(said) : "";
   // The margin's answer is kept the way the panel keeps one (v32), and whether it is kept is read
   // from the record (v34) — a Keep in the panel, or a delete in the Record, shows here at once.
   const replyId = reply?.messageId ?? null;
@@ -212,6 +215,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
               citation chips survive, bounded and scrolled (v31.1). */}
           <div className="margin-reply-text" onScroll={(e) => e.currentTarget.toggleAttribute("data-scrolled", e.currentTarget.scrollTop > 1)}>
             {(failed || question) && <h2 className="margin-ask-question">{failed || question}</h2>}
+            {taken.length > 0 && <p className="margin-ask-said">{wordsOf(taken)}</p>}
             {status}
             {reply && (
               <PageRefContext.Provider value={onJump}>
@@ -301,7 +305,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
               e.preventDefault();
               return onDraftChange("");
             }
-            if (e.key === "Escape" && !rest && !ask.busy && ask.onDismissReply) return ask.onDismissReply();
+            if (e.key === "Escape" && !rest && ask.busy) return ask.onStop();
+            if (e.key === "Escape" && !rest && ask.onDismissReply) return ask.onDismissReply();
             // Then it leaves the box, the draft in it, and the page has the keys (56.0).
             if (e.key === "Escape") return focusReader();
             if (e.key === "Enter" && !e.shiftKey) {
@@ -317,7 +322,10 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
                 {t("agent.steer")}
               </Button>
             )}
-            <Button type="button" variant="ghost" size="sm" onClick={ask.onStop}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => {
+              ask.onStop();
+              inputRef.current?.focus(); // the button goes, and the keys went with it
+            }}>
               {t("agent.stop")}
             </Button>
           </>

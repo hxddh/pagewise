@@ -39,7 +39,8 @@ export function visibleText(message: UIMessage): string {
   const finished = (message.metadata as { finishedAt?: unknown } | undefined)?.finishedAt != null;
   const text =
     message.role === "assistant"
-      ? answerTextParts(parts as Array<{ type: string; text?: string; id?: string }>, finished).join("\n")
+      ? // Apart, as the chat shows them (60.0): words written after a correction ran on in the bullet it broke off.
+        answerTextParts(parts as Array<{ type: string; text?: string; id?: string }>, finished).join("\n\n")
       : parts
           .filter((p): p is { type: "text"; text: string } => p?.type === "text")
           .map((p) => p.text)

@@ -115,6 +115,8 @@ export function Composer({
       return onDraftChange("");
     }
     // Then it leaves the box, the draft in it, and the page has the keys (56.0). A panel over the page closes with it.
+    // It stops the answer being written (60.0), and with none it leaves the box.
+    if (e.key === "Escape" && !rest && busy) return onStop();
     if (e.key === "Escape") return focusReader();
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -147,7 +149,10 @@ export function Composer({
       {hintRoom && <span className="composer-hint">{showHint ? t("agent.hint") : null}</span>}
       <div className="composer-footer">
         {(busy || agentBusy) && !rest.trim() ? (
-          <Button variant="secondary" size="md" icon className="ask-send" title={t("agent.stop")} aria-label={t("agent.stop")} onClick={onStop}>
+          <Button variant="secondary" size="md" icon className="ask-send" title={t("agent.stop")} aria-label={t("agent.stop")} onClick={() => {
+            onStop();
+            textareaRef.current?.focus(); // the button goes, and the keys went with it
+          }}>
             <Square size={11} fill="currentColor" aria-hidden />
           </Button>
         ) : busy && rest.trim() ? (

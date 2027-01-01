@@ -201,6 +201,8 @@ export function appliedClassNames(source) {
   // classList.add("x") / .toggle("x", cond) / a bare className assignment
   for (const m of source.matchAll(/classList\.\w+\(\s*"([^"]*)"/g)) add(m[1]);
   for (const m of source.matchAll(/\.className\s*=\s*"([^"]*)"/g)) add(m[1]);
+  // className: ["x"] on a tree node a plugin writes (rehype-answer.ts)
+  for (const m of source.matchAll(/className:\s*\["([^"]*)"\]/g)) add(m[1]);
   return { found, composed };
 }
 

@@ -600,7 +600,6 @@
     "revealFile": "在文件夹中显示",
     "fileChangedOnDisk": "此文件在磁盘上已被修改",
     "reloadAction": "重新加载",
-    "jumpedToPage": "已跳到第 {{page}} 页",
     "backToPage": "返回第 {{page}} 页",
     "markDeleted": "已从记录中移除",
     "preferencesUnreadable": "设置文件无法读取 —— 现在使用默认设置。你下一次更改时会另建一个，原文件保留在旁边",
