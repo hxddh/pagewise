@@ -320,6 +320,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       const read = unread.has(move.from) ? entries.filter((e) => !ids.has(e.id)) : entries.filter((e) => !move.ids.has(e.id));
       byPath.set(path, sort([...read, ...live]));
     }
+    // Not read under the old name any more: after the next rename it took the record from the new one (60.0).
+    unread.delete(move.from);
     dirty.add(path);
     if (live && !forgetAfterFlush.has(move.from)) {
       handed.set(move.from, { to: path, as: new Set(live) });
