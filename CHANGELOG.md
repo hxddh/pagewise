@@ -4,6 +4,50 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [60.0.0] - 2027-01-01
+
+The v60 round: the assistant stops getting in the way of its own answers, a mark is something you can pick up, and a file on a drive that is away loses nothing.
+
+### An assistant that stays out of its own way
+- **An answer is never replaced by a list of bare numbers and arrows.** In 59.0.0 a small model asked to add citations could answer with those alone, and they took the answer's place.
+- **Whether you asked for something to be marked, recorded or exported is no longer guessed from your words.** When you may have, and nothing was done, the model is asked once, out of sight. "Delete the marks on page 2" is not taken for a request to mark, and a checklist no longer ends by saying that nothing was marked.
+- After a follow-up or a correction, the assistant is sent to pages for what you said last, and not to those it has read.
+- What the app tells the model about its own answer no longer stays in the conversation as if you had said it.
+- An answer that says something is not in the document always says how much of it was read.
+
+### Marks
+- **Click a mark and its actions are in one row over it:** four colours, Note, Ask, Copy, Delete. Delete removes it, with an Undo; N opens its note; a right click has the same; the row can be walked with the keyboard.
+- A note holds 8,000 characters, up from 2,000, and says so when a longer paste does not fit. The rest used to go without a word.
+
+### Under the hand
+- **One notch of the mouse wheel with Ctrl or ⌘ zooms by 12%.** It was 57%.
+- **A stopped answer says "Stopped", with Retry.** Escape in the empty box stops an answer, and the keys stay in the box.
+- What you add while an answer is being written is shown above it in the margin too, and the words after it no longer run on in the line it broke off.
+- While an answer is written, the caret stays in its line of a list or a table. Columns of numbers stand under their heading.
+- Back returns to the line you left. Following a link no longer covers the outline with a notice: the way back is in the toolbar.
+- Find is in the ⋯ menu. A long conclusion is rewritten in a box of several lines, and Escape does not throw it away.
+- The Record's table names each group once and keeps its lines. Page numbers can be read in the dark.
+
+### Nothing lost
+- **Open a copy while the drive of the original is away, and the copy has everything: marks, record, conversation, draft and place.** The original keeps its own.
+- Unsent words and a running checklist follow a PDF that was saved again and then renamed.
+- A damaged list of recent files is set aside and begun again. Until now nothing opened was ever on it again. What you wrote about yourself has backups.
+- Three rare ways to lose a conversation, a rewritten conclusion or a mark, when reading or writing failed around a rename, are closed.
+- Of the scans PageWise keeps, the ones last read stay, not the ones last scanned.
+- Looking for what to remove from encrypted files does not download files kept only in iCloud or OneDrive.
+
+### Speed
+- **A Record of 500 entries opens without freezing.** The longest stop was 1.25 seconds; it is under a tenth of one.
+- The text of a document is let go of when you leave it. Each document opened used to stay in memory.
+- Opening a document reads it once less.
+
+### A correction to the notes of 59.0.0
+- They said that nothing read from an encrypted PDF is written to disk in the plain any more. That is true of its pages. The words you mark, a few around them, and the quotations in the record are still kept, so that they can be found again.
+
+### Under the hood
+- The speed check sees whether a page was really drawn. After each release the installed app is also shown to keep a mark when its file is renamed.
+- Some Rust libraries and the icons are at their latest fixes.
+
 ## [59.0.0] - 2026-12-31
 
 The v59 round: nothing is lost, the assistant keeps its word, and the answer has its place beside the page at the size the window opens at.
