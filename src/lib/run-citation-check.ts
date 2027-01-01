@@ -24,6 +24,7 @@ export {
   isMissingCitationCheckMessage,
   applyCitationFixes,
   fixCitations,
+  withoutActionReplies,
   withoutFixLines,
   replaceSentence,
   type CitationFixOutcome,

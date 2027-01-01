@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
-import { claimedActions, doneBy, INVERSE, wantedActions, type AskedAction } from "./asked-action";
-import { extractCitations } from "./citations";
+import { claimedActions, doneBy, INVERSE, mayAskFor, triedBy, type AskedAction } from "./asked-action";
+import { taskInText } from "./asked-task";
 import { isAppNote } from "./citation-fixes";
 import { activeFindings, readerOwns } from "./finding-store";
 import { getMarks } from "./mark-store";
@@ -21,8 +21,6 @@ const steerOf = (part: UIMessage["parts"][number]) => {
 /** What the conversation brings to a run (59.0): a retry goes on from an answer that had read and marked already, and was told it had done neither. */
 export interface RunHistory {
   question: string;
-  /** What the reader said before it, while answers were written too. */
-  earlier: string[];
   /** The answer being gone on with, when this is one. */
   resumed: UIMessage["parts"];
   /** What was done for the questions before, and not undone since. */
@@ -31,7 +29,7 @@ export interface RunHistory {
   readBefore: readonly number[];
 }
 
-export const NO_HISTORY: RunHistory = { question: "", earlier: [], resumed: [], doneBefore: new Set(), readBefore: [] };
+export const NO_HISTORY: RunHistory = { question: "", resumed: [], doneBefore: new Set(), readBefore: [] };
 
 export function runHistory(messages: readonly UIMessage[]): RunHistory {
   const at = messages.map((m) => m.role).lastIndexOf("user");
@@ -45,68 +43,69 @@ export function runHistory(messages: readonly UIMessage[]): RunHistory {
   }
   return {
     question: at < 0 ? "" : textOf(messages[at]!.parts),
-    earlier: messages.slice(0, Math.max(0, at)).flatMap((m) => (m.role === "user" ? [textOf(m.parts)] : m.parts.flatMap(steerOf))),
     resumed: messages.slice(at + 1).flatMap((m) => m.parts),
     doneBefore,
     readBefore: messages.flatMap((m) => [...collectVisitedPages(m.parts), ...((m.metadata as PageWiseMessageMetadata | undefined)?.openingPages ?? [])]),
   };
 }
 
-const plain = (words: string) => words.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/** What the reader said in `words`: a checklist or a memo is the app's own wording, and only what was added to it is theirs (60.0). */
+function readersOwn(words: string): string {
+  const task = taskInText(words, (key) => key);
+  return task ? (task.said ?? "") : words;
+}
 
 /**
- * What a run was asked to do, has done, and has not (58.0). What was done is what the tools' results say, this run's and
- * the resumed answer's; what there is to do, and whether what an answer says it did is there, the marks and the record.
+ * What a run has done, and what it says it did and has not (58.0): by the tools' results, this run's and the resumed
+ * answer's, and by the marks and the record. Whether the reader asked for it, the model is asked (60.0).
  */
-export function runActions(path: string | null, { question, earlier, resumed, doneBefore }: RunHistory) {
+export function runActions(path: string | null, { question, resumed, doneBefore }: RunHistory) {
   const done = new Set<AskedAction>();
   const read = new Set<number>(collectVisitedPages(resumed));
-  let said: string[] = [];
-  const asks = () => wantedActions(question, said, earlier);
-  /** "Mark the warranty too": what was marked before it was asked for is not that. */
+  /** What the reader said last, and since then: whether anything was done, and what was tried and came to nothing. */
+  let latest = "";
+  let acted = false;
+  const failed = new Set<AskedAction>();
   const hear = (words: string) => {
-    said = [...said, words];
-    for (const again of asks().pressing) done.delete(again);
-    return asks().pressing.length > 0;
+    latest = readersOwn(words);
+    acted = false;
+    failed.clear();
   };
+  const did = (action: AskedAction | null) => {
+    if (!action) return;
+    acted = true;
+    done.add(action);
+    failed.delete(action);
+  };
+  hear(question);
   for (const part of resumed) {
     steerOf(part).forEach(hear);
-    const action = doneBy(resultOf(part));
-    if (action) done.add(action);
+    did(doneBy(resultOf(part)));
   }
-  const mine = () => (path ? getMarks(path).filter((m) => m.origin === "assistant") : []);
-  const entries = () => (path ? activeFindings(path).filter((f) => !readerOwns(f) && f.origin !== "sample") : []);
-  /** The marks an answer quotes the words of. */
-  const spokenOf = (answer: string) => {
-    const quoted = extractCitations(answer).map((c) => plain(c.quote ?? "")).filter((q) => q.length >= 4);
-    return mine().some((m) => quoted.some((q) => plain(m.text).includes(q) || q.includes(plain(m.text))));
-  };
-  /** Asked for, and still to do: a mark that is there needs no making, and where there is none there is nothing to take back. */
-  const open = (action: AskedAction, answer: string) =>
-    action === "mark" ? !spokenOf(answer) : action === "unmark" ? mine().length > 0 : action === "withdraw" ? entries().length > 0 : true;
+  const marks = () => (path ? getMarks(path) : []);
+  const entries = () => (path ? activeFindings(path) : []);
   /** Said to have been done, and not so. */
   const untrue = (action: AskedAction) => {
     if (done.has(action) || doneBefore.has(action)) return false;
-    if (action === "mark") return mine().length === 0;
-    if (action === "unmark") return path !== null && getMarks(path).length > 0;
-    if (action === "withdraw") return entries().length > 0;
-    return action === "export" || !path || activeFindings(path).length === 0;
+    if (action === "mark") return !marks().some((m) => m.origin === "assistant");
+    if (action === "unmark") return marks().length > 0;
+    if (action === "withdraw") return entries().some((f) => !readerOwns(f) && f.origin !== "sample");
+    return action === "export" || entries().length === 0;
   };
+  const mayAsk = () => mayAskFor(latest, { again: doneBefore.size > 0, undo: marks().length + entries().length > 0 });
   return {
     read,
     hear,
-    did: (result: unknown) => {
-      const action = doneBy(result);
-      if (action) done.add(action);
+    acted: () => acted,
+    /** What the reader's latest words may ask for; the rest is for the model to say. */
+    mayAsk,
+    step: ({ toolCalls, toolResults }: { toolCalls?: ReadonlyArray<unknown>; toolResults?: ReadonlyArray<unknown> }) => {
+      const results = (toolResults ?? []).map(doneBy);
+      if (!results.some(Boolean)) for (const action of (toolCalls ?? []).map(triedBy)) if (action) failed.add(action);
+      results.forEach(did);
     },
-    /** Whether anything asked for was done. */
-    any: () => asks().wanted.some((a) => done.has(a)),
-    /** What was asked for and is not done, `pressing` by the reader's latest words, and what `answer` says was done that was not. */
-    missing: (answer: string) => {
-      const { wanted, pressing } = asks();
-      const asked = wanted.filter((a) => !done.has(a) && open(a, answer));
-      return { asked, pressing: asked.filter((a) => pressing.includes(a)), claimed: claimedActions(answer).filter((a) => !asked.includes(a) && untrue(a)) };
-    },
+    /** What the reader is to be told is not done: what `written` says was, and what was asked for, tried, and failed. */
+    notDone: (written: string): AskedAction[] => [...new Set([...claimedActions(written).filter(untrue), ...(mayAsk().length > 0 ? failed : [])])],
   };
 }
 

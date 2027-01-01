@@ -1,168 +1,64 @@
 /**
- * What the reader asked to have done — words marked, a finding recorded, a file exported, or a mark or an entry taken
- * back — and what the answer says it did (58.0). Read clause by clause (59.0): a request is a clause that begins with
- * its verb, so a question about marks, and what a document says of records, are none without a rule that says so.
- * Whether it was done is not read here but from the tools' results and the stores (`run-actions.ts`).
+ * What a run is to do beside answering: words marked, a finding recorded, a file exported, or a mark or an entry taken
+ * back (58.0). Whether the reader asked for it is for the model to say (60.0): rules that read it out of their words missed
+ * 24 requests of 57, and took 20 questions of 46 for one. Here is only whether the words could name one, what the answer
+ * says was done, and what a tool's result did (`run-actions.ts`).
  */
 export type AskedAction = "mark" | "record" | "export" | "unmark" | "withdraw";
 
 export const INVERSE: Partial<Record<AskedAction, AskedAction>> = { mark: "unmark", unmark: "mark", record: "withdraw", withdraw: "record" };
 
-/** The reader's own words: not the passage over the question, a checklist's items, nor what stands in quotation marks. */
-const ownWords = (text: string) => text.replace(/^(?:>|\d+\. \[).*$/gm, "").replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/g, "it").trim();
+/** The reader's own words: not the passage over the question, nor what stands in quotation marks. */
+const ownWords = (text: string) => text.replace(/^>.*$/gm, "").replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/g, "it").trim();
 
-// ---- English
-
-/** What may stand before the verb of a request: "could you please also", "in section 3", "if so". */
-const LEAD =
-  /^(?:(?:and|but|then|also|so|now|next|finally|first|please|kindly|just|ok(?:ay)?|hey|hi|if (?:so|any|there (?:is|are) (?:one|any|some))|can|could|would|will|you|i(?:['’]d| would) (?:like|love)|i (?:want|need)|help|me|to|let['’]s|go ahead and|make sure|remember|don['’]?t forget|do not forget|try|(?:on|in|from|for) (?:pages?|sections?|clauses?|articles?|chapters?|tables?|parts?|p\.?)\s*[\w.–-]+)\b[\s,]*)*/i;
-const PLACE = "(?:sections?|clauses?|articles?|pages?|paragraphs?|chapters?|tables?|parts?)";
-const DOING: ReadonlyArray<readonly [AskedAction, RegExp]> = [
-  ["export", /^export\s+(?:the|this|that|my|an?|it|all|your|as|to|everything|annotated)\b|^save\s.{0,40}\bas\s+(?:an?\s+)?(?:pdf|file|report)/i],
-  // "Mark Twain wrote" is no request, "Mark Section 5" is.
-  ["mark", /^(?:[Hh]ighlight|[Uu]nderline|[Ff]lag)\s+(?!(?:is|was|means?)\b)|^[Mm]ark\s+(?:(?:up|out|down)\s+)?(?:[a-z\d]|(?:Section|Clause|Article|Page|Paragraph|Chapter|Table|Part)\b)/],
-  ["mark", /^(?:add|put|leave|place|draw)\s+(?:an?\s+|some\s+|the\s+)?(?:highlights?|marks?|underlines?)\b/i],
-  ["record", /^(?:record|(?:note|write|jot)\s+down)\s+(?:the|this|that|these|those|it|them|what|which|where|your|all|every|each|any|both|my|its|key|main|important|findings?|conclusions?)\b|^(?:make|take)\s+(?:a\s+)?note\s+of\b|^(?:add|keep|save|put)\s.{0,60}\b(?:to|in)\s+(?:the|my|your)\s+record\b/i],
+type Named = "mark" | "record" | "export" | "undo";
+/** Words that may name an action, and often name something else. */
+const NAMES: ReadonlyArray<readonly [Named, string]> = [
+  ["undo", String.raw`\bun(?:do|-?mark|-?highlight)|\b(?:remov|delet|eras|clear|withdraw|retract)|\bget rid of|\btake\b.*\b(?:back|off|away)\b|撤[销回掉]|取消|去[掉除]|清[除掉空]|删|移除|[擦抹]掉|不要了`],
+  ["mark", String.raw`\b(?:highlight|underlin|flag)|\bmark(?:s|ed|ing)?\b|(?<![招投中商指目坐达])标(?![的准题书识签价段])|高亮|(?<![计规策])划(?!分|转|拨)|圈|画`],
+  ["record", String.raw`\brecord|\b(?:note|write|jot)\b.*\bdown\b|\bnote of\b|(?<!登|忘|标|笔)记(?!得|者)|[存写录][入到进]`],
+  ["export", String.raw`\bexport|\bsave\b.*\b(?:as|pdf|file)\b|导出|[另保]存[为成]`],
 ];
-/** "Have it highlighted", not "have you highlighted it", nor "has it been"; and not "I need the highlighted clause explained". */
-const WANTED_DONE = new RegExp(
-  "^(?:(?:please|can you|could you)\\s+)?(?:i(?:['’]d like| want| need)|have(?!\\s+(?:you|we|i|they)\\b)|get)\\b(?!.*\\bbeen\\b).{1,60}\\b(?<!\\b(?:you|we|i|they|the|an?|my|your|all|any|every|each|what(?:['’]s| is)?)\\s+)" +
-    "(highlighted|marked|underlined|recorded|exported)(?=\\s*(?:$|[^\\w\\s-])|\\s+(?:in|for|to|as|on|at|with|and|or|too|also|please|now|first|again|instead|so|before)\\b)", "i");
-/** A clause that says not to: "I want no clauses highlighted", "highlight nothing", "I'd rather not have it marked". */
-const REFUSED = new RegExp(
-  "^(?:i(?:['’]d)?\\s+)?(?:(?:would\\s+)?(?:rather|prefer)\\s+)?(?:never|not|need(?:n['’]?t| not)|avoid|refrain|skip|no(?!-)|nothing|none|neither)\\b" +
-    "|^(?:have|get|keep|highlight|mark|underline|flag|record|export|note\\s+down)\\s+(?:nothing|none|no(?!-)|neither)\\b", "i");
-const UNDOING = /^(?:undo|remove|clear|delete|erase|un-?mark|un-?highlight|drop|get rid of|withdraw|retract|take\s+(?:back|off|away)|take\s.*\b(?:back|off|away))\b/i;
-const OF_MARKS = /\b(?:un-?)?(?:mark(?:s|ed)?|highlight(?:s|ed|ing)?|underlin\w*)\b|标(?!的?[额物]|的是|准|书|题)|高亮|划线/i;
-const OF_RECORD = /\b(?:record(?:ed|s)?|entry|entries|findings?|noted?)\b|记录|条目|记的|记下/i;
-/** "Undo that", "撤销刚才的操作": what was done last. */
-const LAST_DONE = /^(?:undo|take back|take (?:that|it|them|those) back|remove (?:it|them|those|these|that))(?:\s+(?:that|it|this|them|those|these|again|please|all|last|the|step|change|action))*\W*$|^(?:撤销|取消|撤回)(?:掉|刚才|刚刚|上一?步|所有|全部|操作|它们?|这个|那个|一下|吧|的)*\W*$/i;
-const AGAIN = new RegExp(`^(?:do|repeat|apply)\\s+(?:that|this|it|the same(?: thing)?|likewise)\\b|^(?:the\\s+)?same\\s+(?:for|with|on|in|thing|again)\\b|^(?:again|likewise)\\s+(?:for|on|in|with)\\b|^${PLACE}\\s*[\\w.]+\\s*(?:too|as well)\\W*$`, "i");
-/** A sentence that asks, not one that tells to do. */
-const QUESTION = /^(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|do|does|did|has|have|had|should|shall|must|may)\b(?<!\bdo(?= (?:that|this|it|the same)\b))/i;
-/** After "and" a verb is a request only where the sentence began with one: "the vendor shall keep logs and record the calls" is not. */
-const COMMAND = /^(?:find|look|search|check|review|read|go|tell|show|give|list|explain|summari[sz]e|compare|identify|extract|translate|analy[sz]e|see|pick|get|work|describe|outline|locate|highlight|underline|flag|mark|record|note|write|export|save|add|remove|clear|undo|delete|answer|correct|fix|quote)\b/i;
+/** "The same for clause 10": a request only after one. */
+const AGAIN = /\b(?:same|again|likewise|as well|too)\b|同样|一样|照|也.{0,2}这[样么]|再[来做]/i;
 
-// ---- Chinese
+/** Not to do it: before the name, or right after it. A request that has a "not" in it may be taken for one, and is then only not followed up. */
+const NOT = String.raw`(?:\b(?:not|never|no(?!-)|nothing|none|neither|nor|without|avoid|refrain|skip|stop|rather|hold off|dont|(?:leave|keep) (?:the|those|these|your|my|them|it|all))\b|n['’]t\b(?! forget)|(?<!n['’]t |not )\bforget)`;
+const NOT_AFTER = String.raw`(?:\w*\s+(?:nothing|none|no(?!-)|neither)\b|.*\bmyself\b)`;
+const NOT_ZH = "(?:(?<![分特区级类个])别(?![的人忘])|不(?![忘妨对错]|好意思)|勿|免|没(?!错)|无[需须]|停止|禁止|暂|谁[让叫]|自己|保留|留着)";
+/** Nothing more said than no. */
+const ALL_OFF = /\bnever ?mind\b|算了|^(?:please\s+)?(?:do(?:n['’]t| not)|stop)(?: (?:that|it|please))?$|^(?:请|先|都)*(?:不要|不用|不必|别)了?$/i;
 
-const LEAD_ZH = /^(?:麻烦|劳驾|请|你|您|也|都|全部|直接|可不可以|可以|可否|能否|能不能|能|帮我|给我|替我|帮忙|重点|一并|统一|逐[一条]|分别|如果有的话|如果有|如有|若有|有的话|我想让你|我想|我要你|记得|先|再|就|那么|那|好的?|现在|第[^，。的]{1,8}?[页章节条款](?:[里中上内])?|在[^，。？?]{1,20}?[页章节里中上内])*/;
-const VERB_ZH: ReadonlyArray<readonly [AskedAction, string]> = [
-  ["export", "导出(?!的|了|过程|公式|条件|式|关系)"],
-  ["mark", "(?:标(?:出来|出|给我|注|记|上|红|黄|亮|一下)|高亮|[划圈](?:出来|出|上|线|一下)|画(?:出来|出|线)|做(?:个|上)?标[注记])(?!来?的|了|规范|方法|方式|说明|在哪)"],
-  ["record", "(?:记录(?:下来|一下|在案|到|进|$)|记(?:下来|下|到|进|一笔)|(?:存|写|录|加)[入到进].{0,4}记录)(?!的|了)"],
-];
-/** After 请, or after 并 and 然后, 记录 is a verb whatever follows. */
-const RECORDS_ZH = /^记录(?!的|里|中|了|显示|保存|要求)/;
-const RECORDS_THIS = /^记录(?:这|该|第|以[上下]|关键|重要|所有)/;
-const POLITE_ZH = /(?:请|帮我|给我|替我|麻烦你?)(?:也|都|全部|直接|重点|一并|逐[一条])*/;
-const UNDO_ZH = "(?:撤[销回掉]|取消|去掉|去除|清除|清掉|清空|删除|删掉|移除|擦掉|抹掉|不要了)";
-const AGAIN_ZH = /照(?:着)?(?:这样|此|这么|上面|做|办)|同样(?:处理|操作|做|来)|也(?:是)?(?:这样|这么|一样)(?:做|处理|来|$)|(?:一样|同上)$|再(?:做|来)一[次遍]/;
-const ASKS_BACK = /[？?]$|[吗呢]$|在?哪里|什么$/;
-const NOT_ZH = "(?:不(?:要|用|必|需要|想|希望|许|准|得|该|应)|无[需须]|没(?:有)?必要|没[让叫要]|谁[让叫]|(?<![要分特区级类个])别(?![忘的人])|[请切]勿|禁止|停止|暂不|免得|(?<!要)不(?=再?(?:[把将]|标[出注记]|高亮|记录|导出)))(?!忘)";
-/** A clause that says not to: the refusal stands before 把 or the verb itself, or ends it. Not "把不需要付款的条款标出来", nor "把禁止行为标出来". */
-const REFUSED_ZH = new RegExp(
-  `^[^把将]*?(?:${NOT_ZH}[^把将的]*把|(?:不要|不用|不必|[请切]勿|无需|(?<![要分特区级类个])别)(?!忘)[^把将的]*将)` +
-    `|${NOT_ZH}(?:再|也|都|全部?|一并|逐[一条]|给我|帮我|替我|你|您|去|继续|重复|被|现在|先)*(?:标|高亮|[划圈画]|记|导出|存|录)[^的]*$` +
-    "|(?:标[^的]*|高亮|记录|下来|导出)(?:就|先|都|也)*(?:(?:不用|不必|免|算)了?|(?<=先)不要)吧?$",
-);
-/** Whose duty a document states: what follows is told, not asked for. */
-const DUTY = /应当?|须|必须|负责|有权|不得|\b(?:shall|must|should|(?:has|have|is|are)\s+(?:required\s+)?to|will)\b/i;
+const clausesOf = (words: string) => ownWords(words).split(/[，,。；;：:—!?！？\n]|\.(?=\s|$)|\b(?:but|just|then|instead)\b|然后|但/i).map((s) => s.trim()).filter(Boolean);
 
-function inChinese(clause: string, joined: boolean): AskedAction[] {
-  const [bare, back] = [clause.replace(LEAD_ZH, ""), ASKS_BACK.test(clause)];
-  if (REFUSED_ZH.test(clause)) return [];
-  const lead = clause.slice(0, clause.length - bare.length);
-  const polite = /请|帮|给我|替我|麻烦|能|可以|可否/.test(lead) || /^[把将对]/.test(bare);
-  if (back && !polite && !POLITE_ZH.test(clause)) return [];
-  if (new RegExp(`^${UNDO_ZH}|^[把将].{1,40}?${UNDO_ZH}|^[^？?]{1,24}?(?:都|全|全部)?${UNDO_ZH}\\W*$`).test(bare) && !/^(?:不|别)/.test(bare)) {
-    if (OF_MARKS.test(bare)) return ["unmark"];
-    if (OF_RECORD.test(bare)) return ["withdraw"];
-  }
-  const after = POLITE_ZH.exec(clause);
-  const asked = after ? clause.slice(after.index + after[0].length) : "";
-  const found = VERB_ZH.filter(([, verb]) =>
-    new RegExp(`^(?:[把将对].{1,40}?)?${verb}`).test(bare) || (asked && new RegExp(`^(?:[把将对].{1,40}?)?${verb}`).test(asked)) || new RegExp(`^.{1,40}?(?:都|全部|全|也|一样|统统|地方|条款|内容)${verb}(?:出来|下来|一下|吧)?$`).test(bare),
-  ).map(([action]) => action);
-  if (found.length === 0 && (RECORDS_THIS.test(bare) || (RECORDS_ZH.test(bare) && (joined || lead.includes("请"))) || RECORDS_ZH.test(asked))) return ["record"];
-  return found.slice(0, 1);
-}
-
-function inEnglish(clause: string): AskedAction[] {
-  const bare = clause.replace(LEAD, "");
-  if (REFUSED.test(bare)) return [];
-  if (UNDOING.test(bare)) return /^un-?(?:mark|high)/i.test(bare) || OF_MARKS.test(bare) ? ["unmark"] : OF_RECORD.test(bare) ? ["withdraw"] : [];
-  const passive = WANTED_DONE.exec(clause)?.[1];
-  if (passive) return [/^r/i.test(passive) ? "record" : /^e/i.test(passive) ? "export" : "mark"];
-  return DOING.filter(([, re]) => re.test(bare)).slice(0, 1).map(([action]) => action);
-}
-
-/** A part of a sentence at its "and"s, where what follows one can be a request. */
-function joinedIn(part: string, chinese: boolean, asks: boolean): string[] {
-  if (chinese) return part.split(/(?<!合)并且?|(?<!不|别|勿|不[要用必想]|不需要)再/);
-  if (asks || !COMMAND.test(part.trim().replace(LEAD, ""))) return [part];
-  // "Explain how they mark and record the calls": there only "and mark them" is one.
-  return part.split(/\b(?:how|why)\b/i.test(part) ? /\band\b(?=\s+\w+\s+(?:it|them|those|these|each)\b)/i : /\b(?:and|but)\b/i);
-}
-
-/** What the reader asked to have done, all of it; nothing for a question. `earlier` is what they said before, for "do that again". */
-export function askedActions(words: string, earlier: readonly string[] = []): AskedAction[] {
-  const out = new Set<AskedAction>();
-  const before = () => (earlier.length === 0 ? [] : askedActions(earlier.at(-1)!, earlier.slice(0, -1)));
-  for (const sentence of ownWords(words).split(/(?<=[!?！？])|[。；;\n]+|\.(?=\s|$)/).map((s) => s.trim())) {
-    const chinese = /\p{Script=Han}/u.test(sentence);
-    const asks = !chinese && QUESTION.test(sentence);
-    const clauses = sentence
-      .split(chinese ? /[，,：:]|然后|顺便|同时|接着|另外/ : /[,:—]|\b(?:then|please)\b/i)
-      .flatMap((part, i) => joinedIn(part, chinese, asks).map((clause, k) => ({ clause: clause.trim(), first: i + k === 0 })));
-    const states = DUTY.test(clauses[0]!.clause) && !POLITE_ZH.test(clauses[0]!.clause) && !COMMAND.test(clauses[0]!.clause.replace(LEAD, ""));
-    for (const { clause, first } of clauses) {
-      if (!clause || (states && !first && !POLITE_ZH.test(clause))) continue;
-      const found = chinese ? inChinese(clause, !first) : inEnglish(clause);
-      const bare = clause.replace(chinese ? LEAD_ZH : LEAD, "");
-      if (found.length > 0) for (const action of found) out.add(action);
-      else if (LAST_DONE.test(bare)) for (const action of before().flatMap((a) => INVERSE[a] ?? [])) out.add(action);
-      else if (!asks && !ASKS_BACK.test(clause) && (AGAIN.test(bare) || (AGAIN_ZH.test(clause) && !new RegExp(NOT_ZH).test(clause)))) for (const action of before()) out.add(action);
-    }
-  }
-  return [...out];
-}
-
-const ALL_OFF = /\bnever ?mind\b|\b(?:just|only) (?:explain|answer|tell)\b|算了|(?:不要|不用|不必)了|(?:只要?|直接)(?:解释|回答|说明|告诉)/i;
-/** "Don't highlight anything", up to where it goes on with something else; not "don't forget to". */
-const NOT_TO =
-  /\b(?:do(?:n['’]?t| not)|stop|without|no need to)\b(?!\s+(?:forget|hesitate))(?:(?!\b(?:but|just|instead|then)\b)[^.?!,;\n]){0,60}|(?<![要分特区级类个])(?:不要|不用|不必|不需要|不想|无需|别|勿|停止)(?!忘)[^，。；？?！!\n]{0,40}/gi;
-const NAMED: ReadonlyArray<readonly [AskedAction, RegExp]> = [
-  ["mark", /\b(?:highlight|mark|underlin)|标(?!的|准|题|书)|高亮|[划圈画]/i],
-  ["record", /(?<!\b(?:the|my|your) )\brecord|(?<![标忘笔])记/i],
-  ["export", /\b(?:export|sav)|导出|存/i],
-];
-
-/** What the reader's words call off, by what they name: not to do it, or not to take it back. */
-function calledOff(words: string): AskedAction[] {
-  const own = ownWords(words);
-  if (ALL_OFF.test(own)) return ["mark", "record", "export", "unmark", "withdraw"];
-  const refused = own.split(/[，,。；;：:—!?！？\n]|\.(?=\s|$)|\b(?:but|and|then)\b/i).map((s) => s.trim()).filter((s) => REFUSED_ZH.test(s) || REFUSED.test(s.replace(LEAD, "")));
-  return [...(own.match(NOT_TO) ?? []), ...refused].flatMap((said) => {
-    if (/\b(?:undo|remove|clear|delete|take|withdraw)/i.test(said) || new RegExp(UNDO_ZH).test(said)) return OF_MARKS.test(said) ? ["unmark"] : OF_RECORD.test(said) ? ["withdraw"] : [];
-    return NAMED.filter(([, verb]) => verb.test(said)).map(([action]) => action);
-  });
+/** Whether a clause says not to do what `name` names. */
+function refuses(clause: string, name: string): boolean {
+  if (!/\p{Script=Han}/u.test(clause)) return new RegExp(`${NOT}.*(?:${name})|(?:${name})${NOT_AFTER}`, "i").test(clause);
+  // What stands between 把 and the verb is what it is done to: 把不合理的条款标出来.
+  const bare = clause.replace(/能不能|可不可以|要不要/g, "").replace(new RegExp(`[把将].*?(?=${name})`, "i"), "");
+  return new RegExp(`${NOT_ZH}[^的]*(?:${name})|(?:${name})[^的]*${NOT_ZH}[^的]*$`, "i").test(bare);
 }
 
 /**
- * What the reader wants done, once they have spoken while the answer was written (58.0): what they asked for and did not
- * call off. `pressing` is what their latest words ask for; only that is asked of the model again.
+ * The actions the reader's words may ask for. Said not to, a thing is not in it, whatever else they say of it: a refusal
+ * is never followed by asking the model whether it was a request. `again` and `undo`: there is something done, to do again or take back.
  */
-export function wantedActions(question: string, said: readonly string[], earlier: readonly string[] = []): { wanted: AskedAction[]; pressing: AskedAction[] } {
-  let wanted: AskedAction[] = [];
-  let pressing: AskedAction[] = [];
-  const heard = [...earlier];
-  for (const words of [question, ...said]) {
-    pressing = askedActions(words, heard);
-    const off = [...calledOff(words), ...pressing, ...pressing.map((a) => INVERSE[a])];
-    wanted = [...wanted.filter((a) => !off.includes(a)), ...pressing];
-    heard.push(words);
+export function mayAskFor(words: string, { again = false, undo = true } = {}): Named[] {
+  const named = new Set<Named>();
+  const refused = new Set<Named>();
+  let no = false;
+  for (const clause of clausesOf(words)) {
+    if (ALL_OFF.test(clause)) return [];
+    const here = NAMES.filter(([, name]) => new RegExp(name, "i").test(clause));
+    const not = here.filter(([, name]) => (no && /\bn?or\b|或/i.test(clause)) || refuses(clause, name));
+    no = not.length > 0;
+    for (const [action] of not) refused.add(action);
+    // "Remove the marks" asks for no mark.
+    const [first] = here;
+    for (const [action] of first?.[0] === "undo" ? [first] : here) named.add(action);
+    if (again && here.length === 0 && AGAIN.test(clause) && !new RegExp(`${NOT}|${NOT_ZH}`, "i").test(clause)) named.add("mark").add("record");
   }
-  return { wanted, pressing };
+  return [...named].filter((a) => !refused.has(a) && (undo || a !== "undo"));
 }
 
 // Chinese says a thing is done with 已 before the verb or 了 after it. "我建议标注", "我会导出" and "我没有标注" say it is not.
@@ -200,17 +96,15 @@ export function doneBy(result: unknown): AskedAction | null {
   return null;
 }
 
-const CALL: Record<AskedAction, string> = {
-  mark: "nothing was marked. Call show with `marks`: the places you just named, each with its page and exact words (a clause's number is not its page)",
-  record: "nothing was recorded. Call record with the claim, its pages and the exact words",
-  export: "nothing was exported. Call export",
-  unmark: "your marks are still there. Call show with `unmark`: true, and with `marks` when only some are to go",
-  withdraw: "the entry is still in the record. Call record with `op`: \"withdraw\" and its id",
-};
-
-export function notDoneMessage(actions: readonly AskedAction[]): string {
-  return (
-    `Action check — the reader asked for something to be done, and ${actions.map((a) => CALL[a]).join("; and ")}. ` +
-    "Make the call itself; do not write it as text and do not repeat your answer. Then say in one sentence, in the reader's language, what was done."
-  );
+/** What a call set out to do, whatever came of it. */
+export function triedBy(call: unknown): AskedAction | null {
+  const { toolName, input } = (call ?? {}) as { toolName?: string; input?: { marks?: unknown; unmark?: unknown; op?: unknown } };
+  if (toolName === "show") return input?.unmark ? "unmark" : input?.marks ? "mark" : null;
+  return toolName === "record" ? (input?.op === "withdraw" ? "withdraw" : "record") : null;
 }
+
+/** Sent once, after an answer to words that may have asked for something, where nothing was done: the model knows whether they did. */
+export const ACTION_NOTE =
+  "Action check — nothing was marked, recorded, exported or taken back. If the reader asked for that, call the tool now: show with `marks` " +
+  "(each with its page and exact words; a clause's number is not its page) or `unmark`: true, record (`op`: \"withdraw\" takes an entry back), or export; " +
+  "then say in one sentence, in the reader's language, what was done. Do only what they asked for. If they did not ask, reply only 〔—〕. Do not repeat your answer.";

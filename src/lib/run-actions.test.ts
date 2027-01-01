@@ -50,11 +50,11 @@ beforeEach(() => {
 });
 
 describe("what was done, by the results and the stores (59.0)", () => {
-  it("an undo said and not made is asked for once, then told", async () => {
+  it("an undo said and not made is asked about once, then told", async () => {
     store.marks = [mark("The fee is 5%.")];
     const run = runOf(user("Mark the fee"), message("assistant", part("show", { marked: 1 }), "Marked."), user("Undo that"));
     await run.say("I have removed the highlight.");
-    expect(run.notes()).toEqual([expect.stringContaining("`unmark`")]);
+    expect(run.notes()).toHaveLength(1);
     await run.say("The highlight has been removed, as you asked.");
     expect(run.notes()).toHaveLength(1);
     expect(run.notDone()).toEqual(["unmark"]);
@@ -64,22 +64,9 @@ describe("what was done, by the results and the stores (59.0)", () => {
     expect(run.notDone()).toBeUndefined();
   });
 
-  it("\"the same\" is what the reader last asked for, while an answer was written too", async () => {
-    const steer = (text: string, id = "s") => ({ type: "steering-message", id, parts: [{ type: "text", text }] });
-    const before = (...steers: object[]) => [user("Highlight clause 5"), message("assistant", ...steers, part("record", { recorded: true }), "Recorded."), user("Do the same for clause 10")];
-    const run = runOf(...before(steer("Don't highlight it; record the conclusion instead"), steer("Export it", "action-check:1")));
-    await run.call("record", { recorded: true });
-    await run.say("Clause 10 is in the record.");
-    expect(run.notes()).toEqual([]);
-    expect(run.notDone()).toBeUndefined();
-    const none = runOf(...before(steer("Don't highlight it")));
-    await none.say("Clause 10 sets the notice period.");
-    expect(none.notes()).toEqual([]);
-  });
-
-  it("nothing is asked for where there is nothing to take back", async () => {
-    const run = runOf(user("Remove the highlights"));
-    await run.say("There were none.");
+  it("nothing is asked where there is nothing to take back", async () => {
+    const run = runOf(user("Delete it"));
+    await run.say("There is none.");
     expect([run.notes(), run.notDone()]).toEqual([[], undefined]);
   });
 
@@ -87,21 +74,10 @@ describe("what was done, by the results and the stores (59.0)", () => {
     store.entries = [{ id: "f1" }];
     const run = runOf(user("把刚才那条记录撤回"));
     await run.say("已将该条记录撤回。");
-    expect(run.notes()).toEqual([expect.stringContaining("withdraw")]);
+    expect(run.notDone()).toEqual(["withdraw"]);
     await run.call("record", { withdrawn: "F1" });
     await run.say("已撤回。");
     expect(run.notDone()).toBeUndefined();
-  });
-
-  it("each of several things asked for is checked", async () => {
-    const run = runOf(user("Highlight the fee and record the conclusion"));
-    await run.call("show", { marked: 1 });
-    store.marks = [mark("The fee is 5%.")];
-    await run.say("The fee is highlighted and recorded.");
-    expect(run.notes()).toEqual([expect.stringMatching(/nothing was recorded/)]);
-    expect(run.notes()[0]).not.toMatch(/nothing was marked/);
-    await run.say("Done.");
-    expect(run.notDone()).toEqual(["record"]);
   });
 
   it("the marks an answer speaks of are not said to be missing while they are there", async () => {
@@ -110,10 +86,6 @@ describe("what was done, by the results and the stores (59.0)", () => {
     const again = runOf(...before, user("Which fee is that?"));
     await again.say("I have highlighted the fee.");
     expect(again.notDone()).toBeUndefined();
-    // Asked for again, and quoted: it is marked.
-    const same = runOf(user("Highlight the fee"));
-    await same.say("It is already marked 〔p1 \"The fee is 5%\"〕.");
-    expect([same.notes(), same.notDone()]).toEqual([[], undefined]);
     // With none there it is said.
     store.marks = [];
     const none = runOf(user("Which fee is that?"));
@@ -138,10 +110,10 @@ describe("what was done, by the results and the stores (59.0)", () => {
     expect(more.notes()).toHaveLength(1);
   });
 
-  it("\"the same for\" is asked for by what came before", async () => {
+  it("\"the same for\" may ask for what was done before it", async () => {
     const run = runOf(user("把费用标出来"), message("assistant", part("show", { marked: 1 }), "已标出。"), user("第二条也照这样做"));
     await run.say("第二条已处理。");
-    expect(run.notes()).toEqual([expect.stringMatching(/places you just named.*a clause's number is not its page/)]);
+    expect(run.notes()).toEqual([expect.stringMatching(/a clause's number is not its page/)]);
   });
 });
 

@@ -4,7 +4,10 @@
  * search can show an answer the way the chat does without loading the
  * verification engine. Depends on `citations.ts` (the marker grammar) alone.
  */
-import { citationRe, extractCitations, hasNotInDocumentMark, isAbbreviationStop, parseCitation } from "./citations";
+import { doneBy } from "./asked-action";
+import { citationRe, extractCitations, hasNotInDocumentMark, isAbbreviationStop, notInDocumentRe, parseCitation } from "./citations";
+import { getToolName, isToolUIPart } from "./tool-part";
+
 /** On the note that something asked for was not done (58.0): neither the reader's words nor a check of the answer's quotes. */
 export const ACTION_CHECK_ID = "action-check";
 export const CITATION_CHECK_ID = "citation-check";
@@ -150,7 +153,7 @@ export function fixCitations<P extends { type: string; text?: string; id?: strin
   parts: readonly P[],
   opts: { finished?: boolean } = {},
 ): CitationFixOutcome<P> {
-  const said = opts.finished === false ? parts : saidOnce(parts);
+  const said = withoutActionReplies(parts);
   const first = fixCitationsWith(said, opts.finished ?? true, true);
   const kept = first.deleted * 2 > first.answerChars ? fixCitationsWith(said, opts.finished ?? true, false) : first;
   return opts.finished === false ? kept : { ...kept, parts: withoutEchoes(kept.parts) };
@@ -171,17 +174,25 @@ function withoutEchoes<P extends { type: string; text?: string; id?: string }>(p
 
 const sentencesOf = (text: string) => text.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);
 
-/** An answer given again after "nothing was marked" (58.0) stands once: the later one, which has what was done. */
-function saidOnce<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): readonly P[] {
-  const at = parts.findIndex((p) => p.type === "steering-message" && p.id?.startsWith(ACTION_CHECK_ID));
-  if (at < 0) return parts;
-  const textAt = (from: number, to: number) => parts.flatMap((p, i) => (i >= from && i < to && p.type === "text" && p.text?.trim() ? [i] : []));
-  const step = parts.slice(0, at).map((p) => p.type).lastIndexOf("step-start");
-  const before = textAt(step + 1, at);
-  const after = textAt(at + 1, parts.length).map((i) => parts[i]!.text!).join("\n");
-  const said = sentencesOf(before.map((i) => parts[i]!.text!).join("\n"));
-  if (said.length === 0 || said.filter((x) => after.includes(x)).length * 2 < said.length) return parts;
-  return parts.filter((_, i) => !before.includes(i));
+/**
+ * What a model says to the app's question whether something was to be done (60.0): "—", or the answer over again. It is
+ * shown only where something was then done, and not when it says what the answer said.
+ */
+export function withoutActionReplies<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): readonly P[] {
+  const asked = (p: P) => p.type === "steering-message" && Boolean(p.id?.startsWith(ACTION_CHECK_ID));
+  if (!parts.some(asked)) return parts;
+  let asking = false;
+  let acted = false;
+  let said = "";
+  return parts.filter((p) => {
+    if (p.type === "steering-message") [asking, acted] = [asked(p), false];
+    else if (asking && isToolUIPart(p as never)) acted ||= (p as { state?: string }).state === "output-available" && doneBy({ toolName: getToolName(p as never), output: (p as { output?: unknown }).output }) !== null;
+    if (p.type !== "text" || !p.text?.trim()) return true;
+    const again = sentencesOf(p.text).filter((x) => said.includes(x)).length * 2 >= Math.max(1, sentencesOf(p.text).length);
+    if (asking && said && (!acted || again || !p.text.replace(notInDocumentRe(), "").trim())) return false;
+    said += `${p.text}\n`;
+    return true;
+  });
 }
 
 function fixCitationsWith<P extends { type: string; text?: string; id?: string }>(
