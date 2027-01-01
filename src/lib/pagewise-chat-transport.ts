@@ -292,9 +292,9 @@ export function checkCitationsOnce(
       answer = applyCitationMoves(answer, moves);
     }
     // The lines that answer a correction are not the answer: what it was found for stands.
-    if (!citationsRepaired && !actionNudged && question) {
+    if (!citationsRepaired && !actionNudged) {
       const { closestPassage } = await import("./closest-passage");
-      noteClosestPassage(closestPassage(docCache.getPages(path), question, answer));
+      noteClosestPassage(actions.topic() ? closestPassage(docCache.getPages(path), actions.topic(), answer) : null);
     }
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
@@ -353,14 +353,16 @@ export function checkCitationsOnce(
         return;
       }
     }
-    if (!missingNudged && !citationsRepaired && question) {
+    // By what the reader said last, and what the whole conversation has read (60.0): "and the second one?" points to no page.
+    const topic = actions.topic();
+    if (!missingNudged && !citationsRepaired && topic) {
       const { stopsShort, unreadPagesFor, unreadPagesMessage } = await import("./unread-pages");
-      const seen = new Set([...openingPages(), ...read]);
-      const unread = stopsShort(answer) ? unreadPagesFor(path, question, seen) : [];
+      const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
+      const unread = stopsShort(answer) ? unreadPagesFor(path, topic, seen) : [];
       // Asked in one language of a document in another, and never searched in the document's (52.0).
       const { otherLanguage, otherLanguageMessage } = await import("./query-language");
       const pages = docCache.getPages(path);
-      const language = unread.length === 0 && stopsShort(answer) && seen.size < pages.length ? otherLanguage(question, pages) : null;
+      const language = unread.length === 0 && stopsShort(answer) && seen.size < pages.length ? otherLanguage(topic, pages) : null;
       const untried = language && searched.every((q) => otherLanguage(q, pages)) ? language : null;
       if (abortSignal?.aborted) return;
       if (unread.length > 0 || untried) {
@@ -373,7 +375,7 @@ export function checkCitationsOnce(
       }
     }
     // A greeting, or a question the document has nothing to do with, is not asked for citations (51.0).
-    const general = () => read.size === 0 && !answer.includes("〔") && isGeneralAnswer(question, answer, docCache.getPages(path));
+    const general = () => read.size === 0 && !answer.includes("〔") && isGeneralAnswer(topic || question, answer, docCache.getPages(path));
     const uncited = missingNudged || citationsRepaired ? [] : uncitedSentences(answer);
     if (uncited.length > 0 && !general()) {
       askedFor = uncited;

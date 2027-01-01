@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import { claimedActions, doneBy, INVERSE, mayAskFor, triedBy, type AskedAction } from "./asked-action";
 import { taskInText } from "./asked-task";
 import { isAppNote } from "./citation-fixes";
+import { hasContentWords } from "./content-words";
 import { activeFindings, readerOwns } from "./finding-store";
 import { getMarks } from "./mark-store";
 import type { PageWiseMessageMetadata } from "./message-metadata";
@@ -64,10 +65,13 @@ export function runActions(path: string | null, { question, resumed, doneBefore 
   const read = new Set<number>(collectVisitedPages(resumed));
   /** What the reader said last, and since then: whether anything was done, and what was tried and came to nothing. */
   let latest = "";
+  /** The last of their words that name something to look for; a follow-up names none. */
+  let topic = "";
   let acted = false;
   const failed = new Set<AskedAction>();
   const hear = (words: string) => {
     latest = readersOwn(words);
+    if (hasContentWords(words)) topic = words;
     acted = false;
     failed.clear();
   };
@@ -96,6 +100,7 @@ export function runActions(path: string | null, { question, resumed, doneBefore 
   return {
     read,
     hear,
+    topic: () => topic,
     acted: () => acted,
     /** What the reader's latest words may ask for; the rest is for the model to say. */
     mayAsk,
