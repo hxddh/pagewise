@@ -258,9 +258,32 @@ pub struct Held {
     identity: Option<String>,
 }
 
+/// Whether only the name of a file is on this disk, and reading it would bring it here from iCloud or OneDrive.
+fn is_elsewhere(file: &std::fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        // SF_DATALESS.
+        std::os::macos::fs::MetadataExt::st_flags(file) & 0x4000_0000 != 0
+    }
+    #[cfg(windows)]
+    {
+        // FILE_ATTRIBUTE_ RECALL_ON_DATA_ACCESS, RECALL_ON_OPEN and OFFLINE.
+        std::os::windows::fs::MetadataExt::file_attributes(file) & 0x0044_1000 != 0
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = file;
+        false
+    }
+}
+
 /// Whether the file at `path` is an encrypted PDF; `None` when it cannot be read, or has other content than `identity`.
+/// Nor is it said of one that is not on this disk (60.0): asking once of every document would download them all.
 fn encryption_of(path: &Path, identity: Option<&str>) -> Option<bool> {
     use crate::doc_check;
+    if is_elsewhere(&std::fs::metadata(path).ok()?) {
+        return None;
+    }
     let kind = doc_check::check_document(path).ok()?;
     let file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
@@ -504,6 +527,23 @@ mod tests {
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(when).unwrap();
         assert!(crate::doc_check::markers_of(&path).unwrap().evidence);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The one of the three attributes a program can set. macOS lets none set its flag.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_is_not_on_this_disk_is_not_read_to_tell_whether_it_is_encrypted() {
+        let dir = scratch("elsewhere");
+        let path = dir.join("locked.pdf");
+        std::fs::write(&path, b"%PDF-1.7\ntrailer << /Encrypt 4 0 R >>").unwrap();
+        assert_eq!(encryption_of(&path, None), Some(true));
+        let set = std::process::Command::new("attrib")
+            .arg("+O")
+            .arg(&path)
+            .status();
+        assert!(set.unwrap().success());
+        assert_eq!(encryption_of(&path, None), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
