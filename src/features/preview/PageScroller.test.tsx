@@ -542,6 +542,14 @@ describe("two pages side by side (48.0)", () => {
     await frame();
     expect(container.querySelector("output")!.textContent).toBe("4");
   });
+
+  it("goes a step of 12% for a notch of the wheel (60.0)", async () => {
+    const zoomed = vi.fn();
+    const { container } = render(<PageScroller doc={doc(3)} page={1} onPageChange={() => {}} zoom={1} quality="crisp" onPinchZoom={zoomed} />);
+    await frame();
+    act(() => void fireEvent(container.querySelector(".pdf-page-slot")!, new WheelEvent("wheel", { ctrlKey: true, deltaY: -100, bubbles: true, cancelable: true })));
+    expect(zoomed).toHaveBeenCalledWith(1.12, false);
+  });
 });
 
 describe("a target across pages of different widths (48.0)", () => {
