@@ -44,9 +44,9 @@ afterEach(() => {
   store.removeMark.mockReset();
 });
 
-function openFreshMark(writeNoteOf: string | null = "m1") {
+function openFreshMark(writeNoteOf: string | null = "m1", note = "") {
   // A mark with no note, selected (clicked, or N after Mark) so its card is open.
-  store.marks = [{ id: "m1", page: 2, rects: [{ x: 100, y: 100, width: 50, height: 10 }], text: "the passage", note: "", createdAt: 1, stamp: "s" }];
+  store.marks = [{ id: "m1", page: 2, rects: [{ x: 100, y: 100, width: 50, height: 10 }], text: "the passage", note, createdAt: 1, stamp: "s" }];
   const onCloseMark = vi.fn();
   const view = render(
     <PageGutter
@@ -223,6 +223,12 @@ describe("a mark picked (60.0)", () => {
     openFreshMark(null);
     fireEvent.keyDown(bar().querySelector("button")!, { key: "n" });
     expect(document.querySelector(".gutter-mark-input")).not.toBeNull();
+  });
+
+  it("has the keys in its row when it has a note, so that Delete is the mark's", async () => {
+    openFreshMark(null, "mine");
+    expect(document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!.value).toBe("mine");
+    await waitFor(() => expect(bar().contains(document.activeElement)).toBe(true));
   });
 
   it("keeps Delete for the note's words in its box", () => {

@@ -189,6 +189,7 @@ function MarkNotePopoverBody({
   const toast = useOptionalToast();
   const [note, setNote] = useState(mark.note);
   /** The note's box is open: there is a note, or the reader wants one. */
+  const barRef = useRef<HTMLDivElement>(null);
   const [writing, setWriting] = useState(write || Boolean(mark.note));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // What the note says now, for the save on close. Copied after commit, not
@@ -254,7 +255,8 @@ function MarkNotePopoverBody({
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
   useEffect(() => {
-    if (write) requestAnimationFrame(() => textareaRef.current?.focus());
+    // Picked to be acted on: its row has the keys, or Delete fell into the words of its note.
+    requestAnimationFrame(() => (write ? textareaRef.current : barRef.current?.querySelector("button"))?.focus());
   }, [write]);
   // The mark is what is picked: the keys that act on it do, wherever in its bar the focus is.
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -305,7 +307,7 @@ function MarkNotePopoverBody({
           {note.length > NOTE_FULL && <p className="mark-stale-note" role="status">{t("marks.noteFull", { n: MAX_NOTE_TEXT })}</p>}
         </>
       )}
-      <div className="mark-bar">
+      <div className="mark-bar" ref={barRef}>
         <div className="gutter-mark-colors" role="radiogroup" aria-label={t("marks.colorLabel")}>
           {COLOR_OPTIONS.map((color) => {
             const active = (mark.color ?? "yellow") === color;
