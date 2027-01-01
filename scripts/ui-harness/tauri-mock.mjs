@@ -149,10 +149,10 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
   // What Rust takes: `rules` of src-tauri/store-rules.json, written out as this function goes into the page as text.
   // store-rules.test.mjs holds it to that table's cases.
   const storeRules = {
-    read: "^((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json|(marks|findings|pagewise-v3-chats)\\.json\\.damaged)$",
+    read: "^((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json|(marks|findings|pagewise-v3-chats|reader-context)\\.json\\.damaged)$",
     write: "^(?!.*\\.bak(\\.|$))((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json)$",
-    remove: "^(finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json$",
-    setAside: "^((preferences|models|drafts)|chats/[0-9a-fA-F-]{8,64})\\.json$",
+    remove: "^((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(index-cache|section-maps)\\.json\\.damaged)$",
+    setAside: "^((preferences|models|drafts|recent|index-cache|section-maps)|chats/[0-9a-fA-F-]{8,64})\\.json$",
     list: "^(finding-bodies|chats)$",
   };
   // What local OCR wrote, per document fingerprint (14.0). Exposed so a

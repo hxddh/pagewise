@@ -10,7 +10,7 @@
  * Only vision-derived text is persisted: natively extracted text is free to
  * recompute on open, so caching it would spend the size budget on nothing.
  */
-import { createAtomicStore } from "./atomic-store";
+import { createAtomicStore, deleteStoreFiles, writeAnew } from "./atomic-store";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { createStoreRuntime } from "./json-store";
 import { memoryOnly } from "./memory-only";
@@ -77,6 +77,8 @@ export interface IndexCacheStats {
  * paid-for pages via last-write-wins.
  */
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
+/** A damaged file is begun again (60.0): until it was, no page was kept, and each was paid for at every opening. */
+const locked = <T>(fn: () => Promise<T>): Promise<T> => runtime.withStoreLock(() => writeAnew(STORE_PATH, runtime, fn));
 
 function isValidPage(value: unknown): value is PageText {
   if (!value || typeof value !== "object") return false;
@@ -230,7 +232,7 @@ export async function loadIndexedPages(path: string, stamp: string, identity?: s
   try {
     // Left a moment ago, or renamed: its last pages are not in the file yet, and would be read and paid for again.
     if ([...pending].some(([p, doc]) => p === path || (identity && doc.identity === identity))) await flushIndexStore();
-    const docs = await runtime.withStoreLock(readDocs);
+    const docs = await locked(readDocs);
     let doc = docs.find((d) => d.path === path && d.stamp === stamp);
     if (!doc && identity) {
       // Touched in place (same bytes, new mtime) before moved: the entry at
@@ -238,7 +240,7 @@ export async function loadIndexedPages(path: string, stamp: string, identity?: s
       const moved = docs.find((d) => d.identity === identity && d.path === path) ?? docs.find((d) => d.identity === identity && d.path !== path);
       if (moved) {
         doc = moved;
-        await runtime.withStoreLock(async () => {
+        await locked(async () => {
           const { docs: current, newer } = await readStored();
           if (newer) return;
           const kept = current.find((d) => d.path === moved.path && d.identity === identity);
@@ -335,7 +337,7 @@ async function flushPending(): Promise<void> {
 
   await runtime.withStoreLock(async () => {
     try {
-      await writePages(batch);
+      await writeAnew(STORE_PATH, runtime, () => writePages(batch));
     } catch {
       // Persisting is best-effort — a failed write must never surface as an
       // indexing error. But these pages were paid for, so put them back in the
@@ -413,7 +415,7 @@ if (typeof window !== "undefined") {
 export async function getIndexCacheStats(): Promise<IndexCacheStats> {
   await flushIndexStore();
   try {
-    const docs = await runtime.withStoreLock(readDocs);
+    const docs = await locked(readDocs);
     let pages = 0;
     let chars = 0;
     for (const doc of docs) {
@@ -426,7 +428,7 @@ export async function getIndexCacheStats(): Promise<IndexCacheStats> {
   }
 }
 
-export const indexedDocs = () => runtime.withStoreLock(readDocs);
+export const indexedDocs = () => locked(readDocs);
 
 export async function clearIndexCache(): Promise<void> {
   if (flushTimer !== null) {
@@ -435,13 +437,14 @@ export async function clearIndexCache(): Promise<void> {
   }
   pending.clear();
   // When it fails the user can retry from Settings.
-  await runtime.withStoreLock(() => writeDocs([])).catch(() => {});
+  await locked(() => writeDocs([])).catch(() => {});
+  await deleteStoreFiles([`${STORE_PATH}.damaged`]).catch(() => {});
 }
 
 /** Drop one document's cached index. It throws when that fails: text that had to go is still there. */
 export async function forgetIndexedDoc(path: string, identity?: string): Promise<void> {
   pending.delete(path);
-  await runtime.withStoreLock(async () => {
+  await locked(async () => {
     const docs = await readDocs();
     const next = docs.filter((d) => d.path !== path && (!identity || d.identity !== identity));
     if (next.length !== docs.length) await writeDocs(next);
@@ -471,7 +474,7 @@ export async function forgetIndexedPages(path: string, pages: number[]): Promise
     if (buffered.pages.size === 0) pending.delete(path);
   }
   // Best-effort.
-  await runtime.withStoreLock(async () => {
+  await locked(async () => {
     const docs = await readDocs();
     const doc = docs.find((d) => d.path === path);
     if (!doc) return;

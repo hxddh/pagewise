@@ -76,6 +76,7 @@ export function createMemoryStoreBackend(): MemoryStoreBackend {
     async remove(names: string[]) {
       for (const name of names) check("remove", name);
       for (const name of names) files.delete(name);
+      for (const name of names) if (name.endsWith(".damaged")) for (const n of [...files.keys()]) if (n.startsWith(name)) files.delete(n);
     },
     async setAside(name: string) {
       check("setAside", name);

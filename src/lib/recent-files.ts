@@ -1,5 +1,5 @@
 import type { RecentPathStatus } from "./allowed-paths";
-import { createAtomicStore } from "./atomic-store";
+import { createAtomicStore, writeAnew } from "./atomic-store";
 import { stillThere } from "./file-identity";
 import { createStoreRuntime } from "./json-store";
 import type { ZoomMode } from "./zoom";
@@ -53,6 +53,8 @@ interface StoredPlace extends Place {
  * can't interleave and drop entries via last-write-wins.
  */
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
+/** A damaged list is begun again (60.0): until it was, nothing opened was ever on it, nor where it was left. */
+const locked = <T>(fn: () => Promise<T>): Promise<T> => runtime.withStoreLock(() => writeAnew(STORE_PATH, runtime, fn));
 
 /** Unlocked read — callers hold the lock (or accept a snapshot) themselves. */
 async function readRecentFiles(): Promise<RecentFile[]> {
@@ -140,7 +142,7 @@ async function save(rows: RecentFile[], places: ReadonlyMap<string, StoredPlace>
 }
 
 export async function getRecentFiles(): Promise<RecentFile[]> {
-  return runtime.withStoreLock(readRecentFiles);
+  return locked(readRecentFiles);
 }
 
 /**
@@ -158,7 +160,7 @@ export function openableRecentFiles(files: RecentFile[]): RecentFile[] {
 }
 
 export async function addRecentFile({ identity, ...entry }: Omit<RecentFile, "openedAt"> & { identity?: string }): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
+  return locked(async () => {
     const existing = await readRecentFiles();
     const places = await readPlaces(existing);
     const place = await findPlace(places, entry.path, identity);
@@ -189,7 +191,7 @@ export async function updateRecentProgress(
   path: string,
   { identity, ...progress }: RecentProgress & { identity?: string },
 ): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
+  return locked(async () => {
     const existing = await readRecentFiles();
     const index = existing.findIndex((f) => f.path === path);
     if (index < 0) return existing;
@@ -214,7 +216,7 @@ export async function updateRecentProgress(
 export async function reconcileRecentFiles(
   statuses: ReadonlyMap<string, RecentPathStatus>,
 ): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
+  return locked(async () => {
     const existing = await readRecentFiles();
     if (statuses.size === 0) return existing;
     let changed = false;
@@ -243,7 +245,7 @@ export async function reconcileRecentFiles(
 }
 
 export async function removeRecentFile(path: string): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
+  return locked(async () => {
     const existing = await readRecentFiles();
     const places = await readPlaces(existing);
     // The reader wants no trace of it here.
