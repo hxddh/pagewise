@@ -34,6 +34,8 @@ describe("useChatSend's dispatch (47.1.0)", () => {
     const onDispatch = vi.fn();
     expect(await send("Check the cap", { onDispatch })).toBe(true);
     expect(onDispatch).toHaveBeenCalledWith({ steered: true });
+    // With the page in view: "and this page?" is about that one (60.0).
+    expect(run.steer).toHaveBeenCalledWith("Check the cap", 1);
     expect(run.send).not.toHaveBeenCalled();
   });
 

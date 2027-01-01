@@ -86,7 +86,7 @@ export interface DocAgent {
     /** After a failure: goes on from what the failed answer had read, or asks again when it had read nothing. */
     retry: (opts: RegenerateDocumentMessageOptions) => Promise<boolean>;
     stop: () => void;
-    steer: (text: string) => boolean;
+    steer: (text: string, page?: number) => boolean;
     waitForIdle: () => Promise<boolean>;
     clearError: () => void;
     reset: () => void;
@@ -464,7 +464,7 @@ export function useDocAgent(chatId: string | null = null) {
    * records them in the answer where the run took them; a note it does not take comes back
    * to the composer. Returns false when no run is open to take one.
    */
-  const steerRun = useCallback((text: string): boolean => steerOpenRun(fitQuestion(text, windowRef.current)), []);
+  const steerRun = useCallback((text: string, page?: number): boolean => steerOpenRun(fitQuestion(text, windowRef.current), page), []);
 
   /**
    * A question asked again takes the answer it had, and every turn after it, out of the

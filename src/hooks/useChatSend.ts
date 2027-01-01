@@ -96,7 +96,7 @@ export function useChatSend({
       if (steering && doc) {
         // The run takes the note at its next step and records it where it did;
         // one it does not take comes back to the composer (agent-steering.ts).
-        if (agent.run.steer(text)) {
+        if (agent.run.steer(text, page)) {
           opts?.onDispatch?.({ steered: true });
           if (fromComposer) onComposerDraftChange("");
           stickToBottomRef.current = true;

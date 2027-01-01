@@ -127,13 +127,12 @@ export class PagewiseChatTransport<
 
     // The reader can talk to this run while it works (agent-steering.ts).
     const steering = experimental_createSteering();
-    openRunSteering(steering);
+    const runtimeContext = buildRuntimeContext(consumePendingAgentContext());
+    openRunSteering(steering, runtimeContext.viewingPage);
     let result;
     try {
       consumeRunTimedOut();
       setAgentRunAbortSignal(abortSignal);
-      const viewCtx = consumePendingAgentContext();
-      const runtimeContext = buildRuntimeContext(viewCtx);
       result = await agent.stream({
         prompt: modelMessages,
         abortSignal,

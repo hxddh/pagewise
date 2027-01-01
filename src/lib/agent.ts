@@ -7,7 +7,7 @@ import {
   type ToolCallRepairFunction,
   wrapLanguageModel,
 } from "ai";
-import { correctionStepsGranted } from "./agent-steering";
+import { correctionStepsGranted, withSteerPages } from "./agent-steering";
 import {
   buildDocToolContext,
   buildRuntimeContext,
@@ -360,7 +360,8 @@ export function createDocAgent() {
       const said = error instanceof Error ? error.message : String(error);
       appendRunWarning(`step ${stepNumber ?? "?"} failed — ${said.slice(0, 240)}`);
     },
-    prepareStep: ({ stepNumber, steps, messages, experimental_steeringMessages }) => {
+    prepareStep: ({ stepNumber, steps, messages: said, experimental_steeringMessages }) => {
+      const messages = said && withSteerPages(said);
       // What the provider counted (message-metadata.ts, `tokenUsage()`), against what was
       // estimated for the same requests: the scale the estimates are read at from here on.
       const samples = runInputTokens().flatMap((r) =>
@@ -402,7 +403,7 @@ export function createDocAgent() {
           ) as typeof messages)
         : withImages;
       sentEstimates.set(stepNumber, estimateMessagesTokens(sent ?? messages));
-      const carry = sent && sent !== messages ? { messages: sent } : {};
+      const carry = sent && sent !== said ? { messages: sent } : {};
       // The reader spoke mid-run (the SDK's steering, agent-steering.ts): room to act on it,
       // so the words are not met with a forced final answer on the last step (30.0).
       const steerCount = experimental_steeringMessages?.length ?? 0;

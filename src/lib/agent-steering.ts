@@ -49,9 +49,27 @@ export function subscribeWaitingSteer(fn: () => void): () => void {
   return () => void waitingListeners.delete(fn);
 }
 
-/** The steering for the run being started; it ends with the run. */
-export function openRunSteering(steering: Steering): void {
+/** The page the run last knew to be in view, and what was said after it changed, with the page then (60.0): "and this page?" */
+let inView: number | null = null;
+const pageOf = new Map<string, number>();
+const withPage = (text: string, page: number) => `${text}\n\n(Now with page ${page} in view.)`;
+
+/** The run's messages as the model is to have them: the page beside the words said with another in view. Neither shown nor kept. */
+export function withSteerPages<M extends { role: string; content: unknown }>(messages: M[]): M[] {
+  if (pageOf.size === 0) return messages;
+  const put = (text: string) => (pageOf.has(text) ? withPage(text, pageOf.get(text)!) : text);
+  return messages.map((m) => {
+    if (m.role !== "user") return m;
+    if (typeof m.content === "string") return { ...m, content: put(m.content) };
+    return Array.isArray(m.content) ? { ...m, content: m.content.map((c: { type: string; text?: string }) => (c.type === "text" ? { ...c, text: put(c.text ?? "") } : c)) } : m;
+  });
+}
+
+/** The steering for the run being started; it ends with the run. `page`: the one in view when it was asked. */
+export function openRunSteering(steering: Steering, page: number | null = null): void {
   current = steering;
+  inView = page;
+  pageOf.clear();
   granted = 0;
   heard = [];
   setWaiting([]);
@@ -92,10 +110,15 @@ export function closeRunSteering(steering: Steering): void {
  * open to take them; a note the run then does not take is handed back through
  * `subscribeReclaimedSteer`.
  */
-export function steerRun(text: string): boolean {
+export function steerRun(text: string, page?: number): boolean {
   const trimmed = text.trim();
   if (!current || !trimmed) return false;
   runNotes.add(trimmed);
+  if (page && inView && page !== inView) {
+    pageOf.set(trimmed, page);
+    runNotes.add(withPage(trimmed, page));
+  }
+  if (page) inView = page;
   // At once (52.0): a request the model has not begun to answer is made again with these words in it.
   // Until then they waited for that answer to be written first. A tool at work is let finish, and
   // an answer begun ends with its sentence (58.0, `steady-stream.ts`).
@@ -121,6 +144,7 @@ function emitReclaimedSteer(text: string): void {
 /** Test seam. */
 export function __resetRunSteeringForTests(): void {
   current = null;
+  pageOf.clear();
   granted = 0;
   heard = [];
   setWaiting([]);
