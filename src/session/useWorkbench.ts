@@ -1178,6 +1178,7 @@ export function useWorkbench(): Workbench {
       await flushChatNow();
       if (documentRef.current?.path !== doc.path) return;
       agent.run.reset();
+      agentSetMessagesRef.current([]);
       messagesRef.current = [];
     }
     setFoundRecord(null);

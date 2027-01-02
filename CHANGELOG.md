@@ -4,6 +4,47 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [62.0.0] - 2027-01-02
+
+The v62 round: "read all" reads all, files that are alike are not taken for each other, and a check is not talked out of what it found.
+
+### Read all, then answer
+- **Every page is read for your question, and the answer is made from what was found.** In 61.0.0 the button asked the model to read on, and it stopped when it liked.
+- **You see what it will cost first:** beside "Read all, then answer" stands about how many tokens the pages still to read come to.
+- While it reads, one line says which page it is at and how many passages it has found. Stop it, and "Read the rest" goes on from there: no page is read twice.
+- What it finds is held to the page before it is used: words that are not on the page are not quoted.
+- A small model can still overlook a passage. In our trial with a 7B model on a contract and a licence, it overlooked one clause in one wording of the instructions; the one that ships found each we looked for.
+
+### Files that are alike
+- **Next year's edition, or the next contract from one form, saved under a name you have marked: you are asked whether the marks and the conversation are this file's.** 61.0.0 asked only when the two had almost nothing in common, and otherwise gave the new file what belonged to the old one.
+- You are not asked when the text is the same but for a few words, or while you have the file open and save it again.
+- Two scans with as many pages cannot be told apart, and are still taken for one file.
+
+### Checks that hold
+- **A sentence whose figure, limit or date the page contradicts stays marked unless the model, asked about it alone and then told to work it out, finds it right both times.** One letter in a batch of twelve could clear it before.
+- **A quotation that is on its page and says nothing of its sentence is sent back,** when the model finds so too. Without a model nothing changes.
+- A quotation in another language than the sentence is added to it only when the model finds that it says so.
+- A reply that is not a verdict is not read as one. Text in a document that looks like a verdict has less room to pass for one.
+- The checks of an answer go on when you open another document, and are there when you come back.
+- No more than three checks are asked of a model at once. It was up to twelve.
+
+### An assistant that says so
+- "I have highlighted the penalty clause" is not borne out by a mark you made earlier on something else.
+- Asked to export the marks or the record, it is no longer told that nothing was marked or recorded.
+
+### The page and the Record
+- A table of words that runs over three pages keeps its columns' names; a note under a table ends it.
+- Searching a long Record draws only what is on the screen.
+
+### Under the hood
+- The app's shell and the reading view are compiled by the React Compiler again. One line in each had left them out, and a test now fails when a component is.
+- Less is loaded at start-up than in 61.0.0, with both of them compiled.
+- A recognition engine that broke down is let go, and not waited for. A stream in a PDF that says it is a picture is measured as one and refused past 256 MB.
+
+### Corrections to the notes of 61.0.0
+- They said that another file saved under a name you have marked no longer gets its marks. That held only for a file with next to nothing in common with the old one.
+- They said that an answer that something is not in the document comes with "Read all, then answer". The button did not see to it that all was read.
+
 ## [61.0.0] - 2027-01-02
 
 The v61 round: what was right in the browser the checks run in is right in the real system too, the assistant says what it did not do, and nothing of yours goes to the wrong document.
