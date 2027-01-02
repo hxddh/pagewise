@@ -20,6 +20,7 @@ import { useStreamingReveal } from "../hooks/useStreamingReveal";
 import { remarkPageRefs, PAGE_REF_SCHEME } from "../lib/remark-page-refs";
 import {
   remarkCitations,
+  shieldBars,
   parseCitationUrl,
   CITATION_SCHEME,
   NOT_IN_DOCUMENT_CLASS,
@@ -307,7 +308,7 @@ const ParsedMarkdown = memo(function ParsedMarkdown({ text }: { text: string }) 
   if (!text) return null;
   return (
     <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={markdownComponents} urlTransform={urlTransform}>
-      {text}
+      {shieldBars(text)}
     </ReactMarkdown>
   );
 });
@@ -326,7 +327,7 @@ const ParsedTail = memo(function ParsedTail({ text }: { text: string }) {
   const plugins = GFM_SYNTAX_RE.test(text) ? remarkPlugins : fastTailPlugins;
   return (
     <ReactMarkdown remarkPlugins={plugins} rehypePlugins={tailRehypePlugins} components={tailComponents} urlTransform={urlTransform}>
-      {text}
+      {shieldBars(text)}
     </ReactMarkdown>
   );
 });

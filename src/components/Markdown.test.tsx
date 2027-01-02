@@ -193,3 +193,17 @@ describe("a table while it is written (56.0)", () => {
     expect(markdown(table).querySelector(selector)).toBeNull();
   });
 });
+
+/** A table's row quoted as the page writes it has the bars that end a cell in Markdown: its citation showed as raw text (61.0). */
+describe("a quote with bars in it", () => {
+  const row = '| WEB | 35.4 〔p2 "WEB|41.2|35.4|"〕 | lower |';
+  it.each([false, true])("keeps its cell and its number, live: %s", async (live) => {
+    const { container } = render(<Markdown live={live}>{`| Trace | Sieve-A | Note |\n|---|---|---|\n${row}\n\n\`${row}\``}</Markdown>);
+    await waitFor(() => expect(container.querySelector("code")?.textContent).toBe(row));
+    const cells = [...container.querySelectorAll("tbody td")];
+    expect(cells).toHaveLength(3);
+    expect(cells[1]!.textContent).toBe("35.42");
+    expect(cells[2]!.textContent).toBe("lower");
+    expect(container.querySelector("button.cite, .cite")).not.toBeNull();
+  });
+});
