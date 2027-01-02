@@ -23,6 +23,7 @@ import {
   secondReadingRequest,
   type Compared,
   needsSum,
+  SUPPORT_PROMPT,
   WORK_PROMPT,
 } from "./second-reading-prompt";
 
@@ -69,37 +70,47 @@ async function fewAtOnce<T>(items: readonly T[], each: (item: T) => Promise<void
 /** Sentences asked about while their answer was being written: the reading after it takes the verdict as it is. */
 const askedAhead = new Set<string>();
 
+/** What the quick model says of each, asked on its own. Nothing is said of one it gave no verdict on in time, or where there is no model. */
+async function askedAlone(system: string, items: readonly Compared[], signal: AbortSignal | undefined, said: (item: Compared, wrong: boolean) => void): Promise<void> {
+  try {
+    if (items.length === 0) return;
+    const within = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(CONFIRM_MS)]);
+    const role = await ensureRole("quick", within);
+    if (!role || within.aborted) return;
+    const ask = quickCall(role, within, CONFIRM_MS);
+    await fewAtOnce(items, async (item) => {
+      if (within.aborted) return;
+      const reply = await ask(system, compareRequest(item), COMPARE_TOKENS).catch(() => null);
+      if (!reply) return;
+      addIndexUsage(reply.usage);
+      const verdict = parseCompared(reply.text);
+      if (verdict !== null) said(item, verdict);
+    });
+  } catch {
+    // Offline or stopped: nothing is said.
+  }
+}
+
 /**
  * Whether the quick model, asked of each on its own, also finds that the claim contradicts its passage (57.0): what a
  * mark on wording needs before anything is corrected for it. No model, no verdict and no time left are all a no.
  */
 export async function contradictionsConfirmed(items: readonly Compared[], signal?: AbortSignal): Promise<boolean[]> {
-  const known = items.map((x) => readingOf(x.claim, x.passage));
-  const open = items.flatMap((_, i) => (known[i] === undefined ? [i] : [])).slice(0, MAX_AGAIN);
-  try {
-    if (open.length > 0) {
-      const within = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(CONFIRM_MS)]);
-      const role = await ensureRole("quick", within);
-      if (role && !within.aborted) {
-        const ask = quickCall(role, within, CONFIRM_MS);
-        await fewAtOnce(open, async (i) => {
-          if (within.aborted) return;
-          const said = await ask(COMPARE_PROMPT, compareRequest(items[i]!), COMPARE_TOKENS).catch(() => null);
-          if (!said) return;
-          addIndexUsage(said.usage);
-          const verdict = parseCompared(said.text);
-          if (verdict === null) return;
-          known[i] = verdict;
-          const key = readingKey(items[i]!.claim, items[i]!.passage);
-          askedAhead.add(key);
-          noteReadings({ [key]: verdict });
-        });
-      }
-    }
-  } catch {
-    // Offline or stopped: nothing is confirmed.
-  }
-  return known.map((k) => k === true);
+  const known = new Map(items.map((x) => [x, readingOf(x.claim, x.passage)]));
+  await askedAlone(COMPARE_PROMPT, items.filter((x) => known.get(x) === undefined).slice(0, MAX_AGAIN), signal, (x, wrong) => {
+    known.set(x, wrong);
+    const key = readingKey(x.claim, x.passage);
+    askedAhead.add(key);
+    noteReadings({ [key]: wrong });
+  });
+  return items.map((x) => known.get(x) === true);
+}
+
+/** Whether each passage is evidence for its sentence (62.0); null where nobody said. */
+export async function supported(items: readonly Compared[], signal?: AbortSignal): Promise<Array<boolean | null>> {
+  const said = new Map<Compared, boolean>();
+  await askedAlone(SUPPORT_PROMPT, items.slice(0, MAX_AGAIN), signal, (x, wrong) => void said.set(x, !wrong));
+  return items.map((x) => said.get(x) ?? null);
 }
 
 /** The sentences of `texts` whose quotes were found, each with the passage it is compared with, a call's worth at a time. */

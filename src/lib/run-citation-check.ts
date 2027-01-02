@@ -7,14 +7,15 @@ import {
 } from "./citations";
 import { checkCitation, comparedText, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
+import { isFramingSentence } from "./answer-sentences";
 import { applyCitationMoves } from "./answer-markdown";
 import { quoteLines, type CitationMove } from "./citation-fixes";
 import { docCache } from "./doc-cache";
 import { excerptAround } from "./passage-excerpt";
 import { quotedData } from "./prompt-fence";
-import { bearsOut } from "./quote-support";
+import { bearsOut, wordsApart } from "./quote-support";
 import { foldTerm, tokenize } from "./ranked-search";
-import type { Compared } from "./second-reading-prompt";
+import { needsSum, type Compared } from "./second-reading-prompt";
 import { claimedWords } from "./trust-text";
 
 export {
@@ -205,6 +206,9 @@ export function isGeneralAnswer(question: string, answer: string, pages: readonl
   return said.filter(has).length < said.length * 0.55;
 }
 
+/** As many quotes unlike their sentences as an answer waits to hear about. */
+const MAX_UNLIKE = 3;
+
 /** As many sentences as one note asks quotes for, and as much of each as tells it from the others. */
 const MAX_ASKED = 12;
 const MAX_SHOWN = 100;
@@ -225,7 +229,7 @@ export function missingCitationsMessage(sentences: readonly string[]): string {
 /**
  * The lines that answer such a note, each with only the quotes that bear its sentence out (59.0): on their page, saying
  * what it says (`quote-support.ts`), and against nothing in it, with no figure of its own they leave open. None, and the
- * sentence stays without. Checked by the rules alone.
+ * sentence stays without. Checked by the rules, and across scripts by the quick model too.
  */
 export async function quotesThatHold(path: string, totalPages: number, sentences: readonly string[], reply: string): Promise<CitationMove[] | null> {
   const lines = quoteLines(reply, sentences);
@@ -240,7 +244,10 @@ export async function quotesThatHold(path: string, totalPages: number, sentences
       if (!c.quote || quoteTooLong(c.quote)) return [];
       const read = withClaim(await checkCitation(path, totalPages, c), claim, c.quote, path, coCitationsBefore(said, c.index));
       const bears = read?.status === "located" && !read.unsettled?.length && bearsOut(claim, c.quote, pageText(c.pages));
-      return bears ? [c.raw] : [];
+      if (!bears || !wordsApart(claim, c.quote)) return bears ? [c.raw] : [];
+      // A quote in another script (62.0): one about anything else would do by the rules. Without a model the sentence stays as it is, with none.
+      const { supported } = await import("./second-reading");
+      return (await supported([{ claim, passage: read.passage?.trim() || c.quote }]))[0] ? [c.raw] : [];
     }));
     return { raw: line, fixed: held.flat().length > 0 ? `${n} → ${held.flat().join(" ")}` : "", page: 0 };
   }));
@@ -254,6 +261,9 @@ export async function quotesThatHold(path: string, totalPages: number, sentences
 export async function citationProblems(path: string, totalPages: number, answer: string, signal?: AbortSignal): Promise<CitationProblem[]> {
   const out: CitationProblem[] = [];
   const unsure = new Map<CitationProblem, Compared | null>();
+  /** Quotes that are on their page and share next to nothing with their sentence (62.0): wrong only if the quick model finds so too. */
+  const unlike: { problem: CitationProblem; item: Compared }[] = [];
+  const pageText = (pages: readonly number[]) => docCache.getPages(path).filter((p) => pages.includes(p.page)).map((p) => p.text).join("\n");
   const malformed = extractMalformedCitations(answer);
   const malformedCounts = new Map<string, number>();
   for (const m of malformed) {
@@ -291,6 +301,13 @@ export async function citationProblems(path: string, totalPages: number, answer:
     // The claim's other citations, as the chips read them: the same words on another page count (Codex on #212).
     const siblings = coCitationsBefore(answer, c.index);
     const read = withClaim(located, claim, c.quote, path, siblings);
+    if (read?.status === "located" && c.quote && unlike.length < MAX_UNLIKE && !isFramingSentence(claim)) {
+      const passage = comparedText(located, claim, path, siblings);
+      // One of the sentence's quotes bears it out, or the lines around this one do. Of a figure worked out from them the model
+      // says "unsaid": both right ones it turned down were such.
+      const borne = passage === null || needsSum(claim, passage) || wordsApart(claim, passage) || [c, ...siblings].some((x) => x.quote && bearsOut(claim, x.quote, pageText(x.pages))) || bearsOut(claim, passage);
+      if (!borne) unlike.push({ problem: { raw: c.raw, ...nth, why: "disagrees with the passage", unstated: [], passage: excerptAround(passage, c.quote, []) }, item: { claim, passage } });
+    }
     if (read?.status !== "mismatch") continue;
     const problem: CitationProblem = {
       raw: c.raw,
@@ -304,15 +321,13 @@ export async function citationProblems(path: string, totalPages: number, answer:
     const passage = comparedText(located, claim, path, siblings);
     unsure.set(problem, passage === null ? null : { claim, passage });
   }
-  if (unsure.size === 0) return out;
+  if (unsure.size + unlike.length === 0) return out;
   const asked = [...unsure].flatMap(([problem, item]) => (item ? [{ problem, item }] : []));
   const confirmed = new Set<CitationProblem>();
-  if (asked.length > 0) {
-    const { contradictionsConfirmed } = await import("./second-reading");
-    const said = await contradictionsConfirmed(asked.map((a) => a.item), signal);
-    asked.forEach((a, i) => said[i] && confirmed.add(a.problem));
-  }
-  return out.filter((p) => !unsure.has(p) || confirmed.has(p));
+  const { contradictionsConfirmed, supported } = await import("./second-reading");
+  const [said, borne] = await Promise.all([contradictionsConfirmed(asked.map((a) => a.item), signal), supported(unlike.map((u) => u.item), signal)]);
+  asked.forEach((a, i) => said[i] && confirmed.add(a.problem));
+  return [...out.filter((p) => !unsure.has(p) || confirmed.has(p)), ...unlike.flatMap((u, i) => (borne[i] === false ? [u.problem] : []))];
 }
 
 /**

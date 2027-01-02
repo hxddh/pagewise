@@ -68,6 +68,12 @@ export const WORK_PROMPT = `A claim cites a source. Decide whether the claim is 
 Take each figure, date, unit, direction and party in the claim in turn. For one that is not in the source word for word, work it out: subtract, add, multiply, convert the unit, or compare the two values, and write the sum.
 Be brief. Then write one last line: VERDICT: S if every one of them agrees with the source, or VERDICT: D if one of them does not.`;
 
+/** Asked of a quote that shares too little with its sentence to be told by the words (62.0): whether it is evidence for it at all. */
+export const SUPPORT_PROMPT = `You check whether a quoted passage is evidence for a sentence.
+First write, in at most 20 words, what the passage says on the sentence's subject.
+Then write one last line: VERDICT: S if the passage says what the sentence says, or it follows from the passage, or VERDICT: D if the passage is about something else or leaves the sentence's point unsaid.
+Other words, another language, rounding, a figure worked out from the passage, or a detail left out are S.`;
+
 const figuresIn = (text: string) => new Set([...text.matchAll(/\d+(?:,\d{3})*(?:\.\d+)?/g)].map((m) => Number(m[0].replace(/,/g, ""))));
 
 /** Whether the claim gives a figure its passage does not: one that can only be right by a sum. */
