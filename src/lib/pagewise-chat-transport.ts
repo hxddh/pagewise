@@ -155,7 +155,7 @@ export class PagewiseChatTransport<
         // this before it decides whether the run goes on.
         onStepEnd: chainStepEnd(
           tracker.onStepEnd,
-          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, { ...history, swept, readBefore: [...history.readBefore, ...(swept?.pages ?? [])] }),
+          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, { ...history, swept }),
         ),
         // A deadline and the Stop button both abort the run; only the reason
         // tells them apart. See `noteRunTimedOut` (also wired in `createDocAgent`
@@ -263,6 +263,9 @@ export function checkCitationsOnce(
   let inVain = false;
   noteNotDone([]);
   noteClosestPassage(null);
+  /** The reading of every page before the answer. It was for what was asked then: not for what the reader says since. */
+  let swept = asked.swept;
+  const seenPages = () => new Set([...openingPages(), ...asked.readBefore, ...(swept?.pages ?? []), ...read]);
   noteCoverage(asked.swept?.kept.coverage ?? null);
   noteReadOn(asked.swept?.kept.readOn ?? null);
   /** The quotes of an answer, put right or sent back to be: the answer as it then stands, or null where its step has had its say. */
@@ -305,8 +308,8 @@ export function checkCitationsOnce(
       noteClosestPassage(actions.topic() ? closestPassage(docCache.getPages(path), actions.topic(), answer) : null);
     }
     // All of it was read first: how much that was is known, whatever the answer says (62.0).
-    if (denies && !asked.swept) {
-      const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
+    if (!swept && (denies || asked.swept)) {
+      const seen = seenPages();
       // A blank page has nothing to read: one that was looked at and had no words, not a scan still to be recognised.
       const [{ cachedOcrPage }, { MIN_INDEX_CHARS }] = await Promise.all([import("./ocr/ocr-service"), import("./page-text-merge")]);
       const looked = (page: number) => (cachedOcrPage(path, page)?.text.trim().length ?? Infinity) < MIN_INDEX_CHARS;
@@ -320,7 +323,7 @@ export function checkCitationsOnce(
         const identity = docCache.get(path)?.identity;
         noteReadOn({ tokens: tokensToRead(path, totalPages, done, question), whole: compressPageRanges([...done]), ...(identity ? { identity } : {}) });
       }
-    } else if (!asked.swept) noteCoverage(null);
+    } else if (!swept) noteCoverage(null);
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
       if (abortSignal?.aborted || citationsRepaired) return null;
@@ -345,7 +348,13 @@ export function checkCitationsOnce(
     }
     const heard = heardSteers();
     for (const words of heard.slice(heardOf)) {
+      const topic = actions.topic();
       actions.hear(words);
+      if (swept && actions.topic() !== topic) {
+        swept = undefined;
+        noteCoverage(null);
+        noteReadOn(null);
+      }
       [actionNudged, standing, claimed] = [false, null, ""];
     }
     heardOf = heard.length;
@@ -389,7 +398,7 @@ export function checkCitationsOnce(
     const topic = actions.topic();
     if (!missingNudged && !citationsRepaired && topic) {
       const { stopsShort, unreadPagesFor, unreadPagesMessage } = await import("./unread-pages");
-      const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
+      const seen = seenPages();
       const unread = stopsShort(answer) ? unreadPagesFor(path, topic, seen) : [];
       // Asked in one language of a document in another, and never searched in the document's (52.0).
       const { otherLanguage, otherLanguageMessage } = await import("./query-language");

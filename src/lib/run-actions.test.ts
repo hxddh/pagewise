@@ -16,7 +16,7 @@ vi.mock("./doc-cache", async (orig) => {
   return { docCache: Object.assign(Object.create(actual.docCache), { get: () => doc, getPages: () => pages }) };
 });
 
-import { __resetRunSteeringForTests } from "./agent-steering";
+import { __resetRunSteeringForTests, openRunSteering, steerRun } from "./agent-steering";
 import { checkCitationsOnce } from "./pagewise-chat-transport";
 import { runHistory } from "./run-actions";
 import { createUsageMetadataTracker, noteOpeningPages } from "./run-metadata";
@@ -230,5 +230,30 @@ describe("how much was read, under an answer that something is not there (60.0)"
     const all = runOf(user("Hi"), read, user("Is there a penalty?"));
     await all.say("The document does not mention a penalty.");
     expect(all.coverage()).toEqual({ read: 2, of: 4 });
+  });
+});
+
+describe("every page read before the answer (62.0)", () => {
+  const swept = { pages: [1, 2, 3, 4], hint: "", kept: { coverage: { read: 4, of: 4, asked: true } } };
+  const answered = async (said?: string) => {
+    const step = checkCitationsOnce({ queue: vi.fn() }, "/d.pdf", undefined, { ...runHistory([user("What is the fee?")]), swept });
+    if (said) {
+      openRunSteering({ steer: async () => ({ type: "delivered" }) } as unknown as Parameters<typeof openRunSteering>[0]);
+      steerRun(said);
+      await Promise.resolve();
+      await Promise.resolve();
+      await step({ toolCalls: [{ toolName: "read" }], toolResults: [{ toolName: "read", output: { pages: [{ page: 2, text: "Notice is thirty days." }] }, input: {} }] });
+    }
+    await step({ text: 'The fee is 5%〔p1 "The fee is 5%"〕.' });
+    return createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { coverage?: object; readOn?: object };
+  };
+
+  it("was for the question: of what the reader asks for since, the pages really read are said, and all can be read again", async () => {
+    expect(await answered()).toMatchObject({ coverage: { read: 4, of: 4, asked: true } });
+    const since = await answered("Also list the termination grounds");
+    expect(since.coverage).toEqual({ read: 1, of: 4 });
+    expect(since.readOn).toMatchObject({ tokens: expect.any(Number) });
+    // Words that look for nothing else leave it as it was.
+    expect((await answered("ok")).coverage).toMatchObject({ asked: true });
   });
 });

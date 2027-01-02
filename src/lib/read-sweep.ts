@@ -342,6 +342,6 @@ function hintFor({ done, found, totalPages, so, contextTokens }: { done: Readonl
     so.said && so.pages.length > 0
       ? `Your last answer, before the rest was read, said: ${JSON.stringify(inlineData(so.said, 2_000))}\n`
       : "",
-    "Answer from this. Read a page again only where you need the words around a passage.",
+    "Answer from this. Read a page again only where you need the words around a passage. What the reader says after this was not read for: search and read for it.",
   ].join("");
 }
