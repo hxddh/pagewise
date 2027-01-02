@@ -34,7 +34,7 @@ vi.mock("../lib/invoke-cmd", () => ({
   },
 }));
 
-const { useOpenPathEvent, OPEN_PATH_EVENT, OPEN_PENDING_EVENT } = await import("./useOpenPathEvent");
+const { reopenAfterReload, useOpenPathEvent, OPEN_PATH_EVENT, OPEN_PENDING_EVENT } = await import("./useOpenPathEvent");
 
 function Harness({ onPath }: { onPath: (p: string) => void }) {
   useOpenPathEvent(onPath);
@@ -64,6 +64,22 @@ afterEach(cleanup);
  * with two windows, two conversations and two ideas of which document is open.
  */
 describe("useOpenPathEvent", () => {
+  it("goes back to the document the app reloaded itself over, once, and after one it was launched with (61.0)", async () => {
+    const opened = async (launched: string | null = null) => {
+      cleanup();
+      pending = launched;
+      const onPath = vi.fn();
+      render(<Harness onPath={onPath} />);
+      await new Promise((r) => setTimeout(r, 20));
+      return onPath.mock.calls.flat();
+    };
+    reopenAfterReload("/a.pdf");
+    expect(await opened()).toEqual(["/a.pdf"]);
+    expect(await opened()).toEqual([]);
+    reopenAfterReload("/a.pdf");
+    expect(await opened("/b.pdf")).toEqual(["/b.pdf"]);
+  });
+
   it("hands over the path a second launch carried", async () => {
     const onPath = vi.fn();
     render(<Harness onPath={onPath} />);

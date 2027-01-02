@@ -6,6 +6,15 @@ export const OPEN_PATH_EVENT = "pagewise://open-path";
 export const OPEN_PENDING_EVENT = "pagewise://open-pending";
 export const OPEN_REFUSED_EVENT = "pagewise://open-refused";
 
+/** The document to go back to after the app reloads itself: of this window, and read once. */
+const REOPEN_KEY = "pagewise.reopen";
+export const reopenAfterReload = (path: string) => window.sessionStorage.setItem(REOPEN_KEY, path);
+function takeReopen(): string | null {
+  const path = window.sessionStorage.getItem(REOPEN_KEY);
+  window.sessionStorage.removeItem(REOPEN_KEY);
+  return path;
+}
+
 export function useOpenPathEvent(
   onPath: (path: string) => void,
   onRefused?: (reason: string) => void,
@@ -27,7 +36,7 @@ export function useOpenPathEvent(
       if (err && !disposed) onOpenRefused(err);
     };
     const takePending = () => {
-      void invokeCmd<string | null>("take_pending_open").then(deliver, () => {});
+      void invokeCmd<string | null>("take_pending_open").then((path) => deliver(path ?? takeReopen()), () => {});
       void invokeCmd<string | null>("take_pending_open_error").then(deliverError, () => {});
     };
 

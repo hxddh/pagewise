@@ -16,7 +16,7 @@ const none = { take: async () => true, decline: async () => {} };
 const shown = (props: Partial<Parameters<typeof RecordNotice>[0]>) =>
   render(
     <I18nProvider>
-      <RecordNotice found={null} {...none} {...props} />
+      <RecordNotice path="/a/this.pdf" found={null} {...none} {...props} />
     </I18nProvider>,
   );
 const buttons = (view: ReturnType<typeof shown>) => view.queryAllByRole("button");
@@ -64,7 +64,7 @@ describe("RecordNotice", () => {
     expect(view.getAllByRole("status")).toHaveLength(1);
     expect(view.getByRole("status").textContent).toMatch(/with your marks is damaged.*a backup from today, \d/);
     await act(async () => buttons(view)[0]!.click());
-    expect(restoreAndReload).toHaveBeenCalledWith("marks.json");
+    expect(restoreAndReload).toHaveBeenCalledWith("marks.json", undefined, "/a/this.pdf");
     expect(showToast).toHaveBeenCalledOnce();
   });
 

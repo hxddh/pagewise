@@ -4,6 +4,44 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [61.0.0] - 2027-01-02
+
+The v61 round: what was right in the browser the checks run in is right in the real system too, the assistant says what it did not do, and nothing of yours goes to the wrong document.
+
+### The page
+- **Pictures in a PDF are drawn on Linux.** In the installed 60.0.0 they were left blank. The same program is now started and looked at on every change.
+- **A highlight, a search hit and a cited passage never cover the words.** On Linux they lay over them and made them grey.
+- The assistant's answer in the margin stands beside the page on Linux, and not on it. Strokes that went missing at the edges of a page drawn in pieces are there.
+- **A mark you pick keeps its colour,** with a blue outline around it. The row of actions over it, and the one over a selection, moves to the room beside the words of the line above.
+- **Find shows which match you are on as you type,** before the first Enter. Matches are in the system's accent colour; yellow on a page is always yours.
+- A cited passage is lit as high as its line. A citation's number no longer drops to the next line alone.
+- Scrolling fast shows white paper, not the grey behind it.
+
+### An assistant that says so
+- **Asked to mark, record or export something and it did not: the line under the answer says so, with Retry.** "标出所有免责条款" was not taken for a request at all.
+- **An answer that something is not in the document says how many pages it had read, with "Read all, then answer".** More ways of saying it are recognised.
+- **A quotation counts for a sentence only when its own words say what the sentence says.** In our recorded pairs, wrong quotations let through went from 40 of 56 to 7; of 87 right ones, 86 still count. We labelled the pairs ourselves.
+- A checklist of any length is run to its end, in parts when it is long.
+- A quotation with a vertical bar in it no longer breaks the table it is in.
+
+### Nothing lost, nothing mixed up
+- **Another file saved under a name you have marked no longer gets those marks, or that conversation.** You are asked; until you answer, and whatever you answer, the old ones are kept.
+- **A file that was edited and renamed while PageWise was closed can have its marks and conversation back.** When a file reads like one that is gone, a line over the page offers them. Both need the document to have been opened once in 61.0.0.
+- **A damaged file of marks, conclusions or conversations is said until you have dealt with it,** with the time of the backup and a button to restore it. Restoring comes back to the document you were reading. As a passing notice it took the only way back with it.
+- A PDF saved again while an answer is being written, and then renamed, keeps everything.
+- Two copies of PageWise never write to the same data. On Linux the folder can be read by you alone.
+
+### Speed
+- **A PDF with text no longer starts the recognition engine,** and after a scan it is let go of when it has nothing to do: in the Linux app memory went from 947 MB to 114.
+- **The Record draws the entries near you and no others.** With 500, in the Linux app, it opens in 0.33 seconds instead of 0.62, and its longest stop is 0.04 seconds instead of 0.31.
+
+### Corrections to the notes of 60.0.0
+- They said that an answer that something is not in the document always says how much of it was read. It did so only for some ways of saying it.
+- They said that the longest stop on opening a Record of 500 entries was under a tenth of a second. That was measured in Chromium. In WebKit, which macOS and Linux use, it was about a third of a second.
+
+### Under the hood
+- The installed app is checked for pictures and for words under highlights on macOS, Windows and Linux before a release is made the latest.
+
 ## [60.0.0] - 2027-01-01
 
 The v60 round: the assistant stops getting in the way of its own answers, a mark is something you can pick up, and a file on a drive that is away loses nothing.

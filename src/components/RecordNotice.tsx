@@ -18,7 +18,7 @@ const HOLDS: Record<string, string> = {
 /** "10:32" of today, and the day of another. */
 function whenOf(at: number, locale: string | undefined): string {
   const [then, now] = [new Date(at), new Date()];
-  const time = then.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  const time = then.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
   if (then.toDateString() !== now.toDateString()) return then.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
   const today = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(0, "day");
   return locale?.startsWith("zh") ? `${today} ${time}` : `${today}, ${time}`;
@@ -30,6 +30,8 @@ function firstOf(states: readonly StoreState[]): StoreState | undefined {
 }
 
 interface RecordNoticeProps {
+  /** The open document, to come back to after a restore. */
+  path: string;
   found: FoundRecord | null;
   take: () => Promise<boolean>;
   decline: () => Promise<void>;
@@ -40,7 +42,7 @@ interface RecordNoticeProps {
  * the edited one of a record, or a store that is damaged. One at a time, and there until it is answered: as a toast it
  * was gone with its button.
  */
-export function RecordNotice({ found, take, decline }: RecordNoticeProps) {
+export function RecordNotice({ path, found, take, decline }: RecordNoticeProps) {
   const { t, locale: language } = useI18n();
   const locale = language ?? undefined;
   const { showToast } = useToast();
@@ -58,7 +60,7 @@ export function RecordNotice({ found, take, decline }: RecordNoticeProps) {
     if (state.problem === "newer") return <Line text={t("recordNotice.newer", { what })} actions={[know]} />;
     if (state.backupAt === null) return <Line text={t("recordNotice.noBackup", { what })} actions={[know]} />;
     const restore = async () => {
-      const outcome = await restoreAndReload(state.file);
+      const outcome = await restoreAndReload(state.file, undefined, path);
       if (outcome === "none") showToast(t("toast.storeRestoreNone", { file: state.file }), "error");
       if (outcome === "unsaved") showToast(t("toast.closeUnsaved"), "error");
     };

@@ -470,7 +470,7 @@ export function Workspace({
             <Suspense fallback={<PanelFallback />}>
               <PreviewPane
                 doc={doc}
-                notice={<RecordNotice found={s.record.found} take={s.record.take} decline={s.record.decline} />}
+                notice={<RecordNotice path={doc.path} found={s.record.found} take={s.record.take} decline={s.record.decline} />}
                 page={page}
                 onPageChange={s.document.setPage}
                 resume={s.document.resume}
