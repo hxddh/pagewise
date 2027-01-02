@@ -1,7 +1,9 @@
 import { FIGURE_TEXT_HEADING, hiddenIn, mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
 import type { LoadedDocument, PageText, PageTextSource } from "./types";
 import { clearDocumentIndexState } from "./index-events";
-import { flushIndexStore } from "./index-store";
+
+/** Loaded with the document code (62.0): at start-up there is nothing it could hold. */
+const flushIndexStore = () => import("./index-store").then((m) => m.flushIndexStore()).catch(() => {});
 
 type DocCacheListener = (path: string) => void;
 

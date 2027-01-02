@@ -25,7 +25,7 @@ export { evidenceSettled, restoreEvidence } from "../lib/evidence-roundtrip";
 export { activeFindings, flushFindings, getFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 export { subscribeMarks } from "../lib/mark-store";
 export { clearSearchFoldCache } from "../lib/document-search";
-export { forgetIndexIdentity } from "../lib/index-store";
+export { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 export { configureOcr, flushOcrService, forgetOcr, ocrEnabled, restoreOcr } from "../lib/ocr/ocr-service";
 export { forgetFigureText } from "../lib/ocr/figure-text";
 export { loadPrewarmPlacements as prewarmPlacements } from "../lib/finding-anchor-cache";

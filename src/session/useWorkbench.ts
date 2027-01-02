@@ -6,7 +6,6 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { docCache } from "../lib/doc-cache";
 import { clearQuestionDrafts, flushDrafts, keepQuestionDrafts, loadDrafts } from "../lib/drafts";
-import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { isTauriRuntime } from "../lib/runtime";
@@ -379,10 +378,9 @@ export function useWorkbench(): Workbench {
             typed,
             flushChatNowRef.current(),
             flushDrafts(),
-            flushIndexStore(),
             savePlace(),
             firstView().then((m) => m.noteFirstView()),
-            ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
+            ...(rt ? [rt.flushIndexStore(), rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
           ]).then(() => {
             finished = true;
           });
@@ -638,7 +636,7 @@ export function useWorkbench(): Workbench {
         reloadRt.forgetOcr(path);
         reloadRt.forgetFigureText(path);
         clearDocumentIndexState(path);
-        forgetIndexIdentity(path);
+        reloadRt.forgetIndexIdentity(path);
         reloadRt.clearSearchFoldCache();
         reloadRt.clearPdfCache(path);
       }
