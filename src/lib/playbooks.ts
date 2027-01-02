@@ -65,8 +65,12 @@ export const BUILTIN_PLAYBOOKS: readonly Playbook[] = builtinPlaybooks.map((pb) 
   ...BUILTIN_TITLES[pb.id as keyof typeof BUILTIN_TITLES],
 }));
 
+/** As much of one item as the model is given: a clause pasted as an item, whole. */
+const MAX_ITEM_TEXT = 2_000;
+
 /**
- * Parse a user-supplied Markdown checklist into a runnable Playbook (42.0).
+ * Parse a user-supplied Markdown checklist into a runnable Playbook (42.0), every item of it (61.0: past the 24th they
+ * were dropped, and the list said to be complete). A long one is run in parts (`checklist-task.ts`).
  * Supports `## Group` headings and `- [ ] Item`, `- Item`, `* Item`, or `1. Item` lines.
  */
 export function parseCustomPlaybook(
@@ -77,6 +81,7 @@ export function parseCustomPlaybook(
   const lines = markdown.split(/\r?\n/);
   let currentGroup = locale === "zh-CN" ? "清单" : "Checklist";
   const items: PlaybookItem[] = [];
+  const keys = new Map<string, number>();
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
@@ -89,7 +94,11 @@ export function parseCustomPlaybook(
     const body = (itemMatch ? itemMatch[1]! : line).trim();
     if (body.length < 2) continue;
     const colon = body.match(/^([^:：]{2,40})[:：]\s*(.+)$/);
-    const key = (colon ? colon[1]! : body).trim().slice(0, 48);
+    const name = (colon ? colon[1]! : body).trim().slice(0, 48);
+    // Two items that begin alike are two: one entry in the record would have settled both.
+    const alike = (keys.get(`${currentGroup}\n${name.toLowerCase()}`) ?? 0) + 1;
+    keys.set(`${currentGroup}\n${name.toLowerCase()}`, alike);
+    const key = alike > 1 ? `${name} (${alike})` : name;
     const desc = (colon ? colon[2]! : body).trim();
     items.push({
       group: currentGroup,
@@ -97,7 +106,6 @@ export function parseCustomPlaybook(
       labelEn: desc,
       labelZh: desc,
     });
-    if (items.length >= 24) break;
   }
   if (items.length === 0) return null;
   return {
@@ -109,18 +117,19 @@ export function parseCustomPlaybook(
   };
 }
 
+/** An item as the model is given it. */
+export function itemLine(item: PlaybookItem, locale: string): string {
+  const { group, key, label } = localizedItem(item, locale);
+  return `[${inlineData(group, 64)}] ${inlineData(key, 80)}${locale === "zh-CN" ? "：" : ": "}${inlineData(label, MAX_ITEM_TEXT)}`;
+}
+
 /**
  * Build a cache-friendly, deterministic prompt that drives the assistant to
  * execute a Playbook and record every verified item into the Record matrix.
  */
 export function buildPlaybookPrompt(playbook: Playbook, locale: string): string {
   const isZh = locale === "zh-CN";
-  const lines = playbook.items.map((item, idx) => {
-    const { group, key, label } = localizedItem(item, locale);
-    return isZh
-      ? `${idx + 1}. [${inlineData(group, 64)}] ${inlineData(key, 80)}：${inlineData(label, 300)}`
-      : `${idx + 1}. [${inlineData(group, 64)}] ${inlineData(key, 80)}: ${inlineData(label, 300)}`;
-  });
+  const lines = playbook.items.map((item, idx) => `${idx + 1}. ${itemLine(item, locale)}`);
   // A custom checklist is pasted text — often copied out of a PDF — so it is
   // fenced as data; the built-in ones are ours (v42.1).
   const checklist = playbook.id === "custom" ? fenceData(lines, locale) : lines.join("\n");

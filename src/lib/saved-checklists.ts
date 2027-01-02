@@ -9,7 +9,7 @@
  * `reader-context.json`, not a per-document store: a checklist is the
  * reader's, not the document's — the file the reader-context notes in the
  * agent-native report (§3) would also live in. Small on purpose: a few lists,
- * each a few thousand characters, so it never needs paging or a settings row.
+ * each a few pages at most, so it never needs paging or a settings row.
  */
 import { readerContextStore } from "./reader-context-store";
 
@@ -24,8 +24,8 @@ export interface SavedChecklist {
 
 /** Most checklists kept; the oldest run falls off. */
 export const MAX_SAVED_CHECKLISTS = 12;
-/** Longest checklist kept, in characters — the parser reads 24 items anyway. */
-export const MAX_CHECKLIST_TEXT = 4_000;
+/** Longest checklist kept, in characters. A longer one is run and not kept: cut, it was offered again with items missing (61.0). */
+export const MAX_CHECKLIST_TEXT = 60_000;
 
 const KEY = "checklists";
 const runtime = readerContextStore;
@@ -47,11 +47,12 @@ export function sanitizeChecklists(raw: unknown): SavedChecklist[] {
         typeof (c as SavedChecklist).id === "string" &&
         typeof (c as SavedChecklist).text === "string" &&
         (c as SavedChecklist).text.trim().length > 0 &&
+        (c as SavedChecklist).text.length <= MAX_CHECKLIST_TEXT &&
         typeof (c as SavedChecklist).savedAt === "number",
     )
     .map((c) => ({
       id: c.id,
-      text: c.text.slice(0, MAX_CHECKLIST_TEXT),
+      text: c.text,
       name: typeof c.name === "string" && c.name ? c.name.slice(0, 60) : checklistName(c.text),
       savedAt: c.savedAt,
     }))
@@ -78,10 +79,10 @@ export async function loadChecklists(): Promise<SavedChecklist[]> {
  * rather than being kept twice. Returns the list as stored.
  */
 export function saveChecklist(text: string, now = Date.now()): Promise<SavedChecklist[]> {
-  const body = text.trim().slice(0, MAX_CHECKLIST_TEXT);
+  const body = text.trim();
   return runtime.withStoreLock(async () => {
     const current = await read();
-    if (!body) return current;
+    if (!body || body.length > MAX_CHECKLIST_TEXT) return current;
     const same = current.find((c) => c.text.trim() === body);
     const entry: SavedChecklist = same
       ? { ...same, savedAt: now }

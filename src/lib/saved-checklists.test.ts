@@ -46,6 +46,13 @@ describe("the reader's saved checklists (v44)", () => {
     expect(list[0]!.text).toBe(`- Item ${MAX_SAVED_CHECKLISTS + 2}`);
   });
 
+  it("keeps the whole of a long one, and never a part (61.0)", async () => {
+    const text = Array.from({ length: 120 }, (_, i) => `- Item ${i}: what the contract says of the matter, and on which page`).join("\n");
+    expect((await saveChecklist(text, 1))[0]!.text).toBe(text);
+    expect((await loadChecklists())[0]!.text).toBe(text);
+    expect(await saveChecklist("- A long one\n".repeat(9_000), 2)).toHaveLength(1);
+  });
+
   it("forgets one on request, and ignores blank text", async () => {
     const [kept] = await saveChecklist("- One", 1);
     expect(await saveChecklist("   ")).toHaveLength(1);

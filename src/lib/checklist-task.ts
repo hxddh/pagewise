@@ -1,4 +1,4 @@
-import { buildPlaybookPrompt, localizedItem, type Playbook, type PlaybookItem } from "./playbooks";
+import { buildPlaybookPrompt, itemLine, localizedItem, type Playbook, type PlaybookItem } from "./playbooks";
 import { taskOf, type AskedTask } from "./asked-task";
 import type { TranslateFn } from "./llm-errors";
 import { docCache } from "./doc-cache";
@@ -40,7 +40,7 @@ export interface ChecklistTask {
  * A checklist continuing itself (47.0). Until 47 a run that ran out of steps
  * stopped with items open, and Continue waited for the reader. Now, after a
  * launch or a Continue the reader sends, each part that ends normally and
- * recorded something new sends the next itself, up to `MAX_RELAY_LEGS` parts
+ * recorded something new sends the next itself, up to `relayLegs` parts
  * in all. A Stop, an error, a part that recorded nothing, or the reader's
  * "Don't continue" ends it; the Continue button is there as before.
  */
@@ -52,6 +52,22 @@ export interface ChecklistRelay {
 }
 
 export const MAX_RELAY_LEGS = 4;
+
+/** What one part is given to go through (61.0): as many items as a checklist had at most before, and as much text. */
+const PART_ITEMS = 24;
+const PART_CHARS = 12_000;
+
+/** The parts a task may take: one more for each further part its items fill. */
+export const relayLegs = (task: ChecklistTask): number => MAX_RELAY_LEGS + Math.ceil(task.playbook.items.length / PART_ITEMS) - 1;
+
+/** The next of the open items: those no part was given yet before those one left open. */
+function nextPart(task: ChecklistTask, open: readonly PlaybookItem[]): PlaybookItem[] {
+  const given = (item: PlaybookItem) => task.runs.some((r) => r.prompt?.includes(itemLine(item, task.locale)));
+  let chars = 0;
+  return [...open.filter((i) => !given(i)), ...open.filter(given)]
+    .slice(0, PART_ITEMS)
+    .filter((item, i) => (chars += itemLine(item, task.locale).length) <= PART_CHARS || i === 0);
+}
 
 /**
  * One send of the checklist: when it went, and the answer it was steered
@@ -243,7 +259,7 @@ export interface RelayLegEnd {
  */
 export function relayNext(task: ChecklistTask, progress: ChecklistProgress, end: RelayLegEnd): ChecklistRelay | null {
   const relay = task.relay;
-  if (!relay || progress.open === 0 || relay.leg >= MAX_RELAY_LEGS) return null;
+  if (!relay || progress.open === 0 || relay.leg >= relayLegs(task)) return null;
   if (end.failed || !end.finishReason || end.finishReason === "error") return null;
   const recorded = progress.total - progress.open;
   if (recorded <= relay.recordedAtSend) return null;
@@ -312,12 +328,19 @@ export function openTask(task: ChecklistTask, progress: ChecklistProgress, t: Tr
   return taskOf(task.playbook, task.locale, t, progress.items.filter((i) => i.state === "open").map((i) => i.item));
 }
 
+/** What a launch sends: the whole checklist, or the first part of one too long for a run. One run before is run again whole. */
+export function launchPrompt(task: ChecklistTask, findings: readonly Finding[]): string {
+  const progress = checklistProgress(task, findings);
+  const whole = progress.open < progress.total || nextPart(task, task.playbook.items).length === progress.total;
+  return whole ? buildPlaybookPrompt(task.playbook, task.locale) : continuePrompt(task, progress);
+}
+
 /**
- * The same checklist with only the open items, and what is already recorded
+ * The same checklist with only the open items, as many as one part takes, and what is already recorded
  * named so it is not redone; asks for the run to end on what it covered.
  */
 export function continuePrompt(task: ChecklistTask, progress: ChecklistProgress): string {
-  const open = progress.items.filter((i) => i.state === "open").map((i) => i.item);
+  const open = nextPart(task, progress.items.filter((i) => i.state === "open").map((i) => i.item));
   const base = buildPlaybookPrompt({ ...task.playbook, items: open }, task.locale);
   const zh = task.locale === "zh-CN";
   const recorded = progress.total - progress.open;
