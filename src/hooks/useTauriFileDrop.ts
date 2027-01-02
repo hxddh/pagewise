@@ -13,6 +13,9 @@ export const DROPPED_EVENT = "pagewise://dropped";
  */
 export const DROP_REFUSED_EVENT = "pagewise://drop-refused";
 
+/** Not in the start-up bundle (62.0): nothing is dragged in before the first paint. */
+const webview = () => import("@tauri-apps/api/webview");
+
 export function useTauriFileDrop(
   onDrop: (paths: string[]) => void,
   onRefused?: (names: string[]) => void,
@@ -30,8 +33,7 @@ export function useTauriFileDrop(
     let unlistenDropped: (() => void) | undefined;
     let unlistenRefused: (() => void) | undefined;
 
-    // Not in the start-up bundle (62.0): nothing is dragged in before the first paint.
-    import("@tauri-apps/api/webview")
+    webview()
       .then(({ getCurrentWebview }) => getCurrentWebview().onDragDropEvent((event) => {
         const payload = event.payload;
         if (payload.type === "enter") {
