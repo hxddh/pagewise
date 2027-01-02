@@ -1179,7 +1179,7 @@ pub(crate) fn bounded_load_options(password: Option<String>) -> lopdf::LoadOptio
 
 /// The most one page content, form or font program may inflate to: as much as the largest
 /// file PageWise opens. The extractor reads no text from a page over 64 MiB; a drawing of that size still opens.
-const MAX_INFLATED_BYTES: usize = doc_check::MAX_DOCUMENT_BYTES as usize;
+pub(crate) const MAX_INFLATED_BYTES: usize = doc_check::MAX_DOCUMENT_BYTES as usize;
 
 /// The most a document's fonts, or the large streams of a file under repair, may inflate to together (55.0).
 const MAX_INFLATED_TOGETHER: usize = 4 * MAX_INFLATED_BYTES;
@@ -1418,7 +1418,7 @@ fn check_inflated_size(stream: &lopdf::Stream) -> Result<(), String> {
 /// the streams of the objects that begin at `offsets`, or every one; one that says it is an
 /// image or an attachment is measured by itself (62.0), for anything may say so. How
 /// they nest is not known: those past what the extractor reads the text of are counted together.
-fn check_raw_streams(
+pub(crate) fn check_raw_streams(
     bytes: &[u8],
     offsets: Option<&std::collections::BTreeSet<usize>>,
 ) -> Result<(), String> {
@@ -3662,32 +3662,6 @@ pub(crate) mod tests {
             hidden_text_chars: 0,
             viewer_text: false,
         }
-    }
-
-    #[test]
-    fn a_stream_only_called_an_image_is_still_measured() {
-        use std::io::Write;
-        let zeros = |mib: usize| {
-            let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
-            let block = vec![0u8; 1024 * 1024];
-            (0..mib).for_each(|_| out.write_all(&block).unwrap());
-            out.finish().unwrap()
-        };
-        let object = |dict: &str, data: &[u8]| {
-            let mut out = format!("<< {dict} /Filter /FlateDecode >>\nstream\n").into_bytes();
-            out.extend_from_slice(data);
-            out.extend_from_slice(b"\nendstream\n");
-            out
-        };
-        let bomb = zeros(MAX_INFLATED_BYTES / (1024 * 1024) + 2);
-        for dict in ["% /Image\n", "/Subtype /Image", "/Type /EmbeddedFile"] {
-            let bytes = [b"%PDF-1.5\n".to_vec(), object(dict, &bomb)].concat();
-            assert!(check_raw_streams(&bytes, None).is_err(), "{dict}");
-        }
-        // Many large scans in a damaged file are no reason to refuse it.
-        let scan = object("/Subtype /Image", &zeros(210));
-        let scans = [b"%PDF-1.5\n".to_vec(), scan.repeat(5)].concat();
-        assert_eq!(check_raw_streams(&scans, None), Ok(()));
     }
 
     #[test]

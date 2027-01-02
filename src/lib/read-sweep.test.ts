@@ -120,6 +120,26 @@ describe("every page read for one question (62.0)", () => {
     expect(got.kept.coverage).toEqual({ read: 4, of: 4, asked: true });
   });
 
+  it("one page whose reply was cut is read again in pieces, and is not read when that goes on", async () => {
+    store.pages = [{ page: 1, text: `${"The parties keep records of it all. ".repeat(60)}The fee is 5%. ${"Nothing else is owed by anyone. ".repeat(60)}` }, { page: 2, text: "The rent is 9 a month. ".repeat(20) }];
+    store.reply = (prompt) => (prompt.length > 3_000 ? { text: "p1: The parties keep records", finishReason: "length" } : prompt.includes("fee is 5%") ? "p1: The fee is 5%" : "NONE");
+    const got = await sweepDocument("/a.pdf", 2, "q", NOTHING);
+    expect(got.kept.coverage).toEqual({ read: 2, of: 2, asked: true });
+    expect(got.hint).toContain("p1: The fee is 5%");
+    store.asked = [];
+    store.reply = (prompt) => (prompt.includes('number="1"') ? { text: "p1: The fee is 5%", finishReason: "length" } : "NONE");
+    const cut = await sweepDocument("/a.pdf", 2, "q", NOTHING);
+    expect(cut.kept).toEqual({ coverage: { read: 1, of: 2, asked: true } });
+    expect(cut.hint).toContain("Not read: pages 1;");
+    expect(cut.hint).toContain("p1: The fee is 5%");
+    expect(store.asked.length).toBeLessThan(20);
+  });
+
+  it("an answer that had read no page has read none, and not page 0", () => {
+    const answer = { id: "a", role: "assistant", parts: [], metadata: { openingPages: [1], readOn: { tokens: 9 } } } as unknown as PageWiseUIMessage;
+    expect(readSoFar(answer, "id1").pages).toEqual([1]);
+  });
+
   it("a page longer than a part is read in pieces, and read when all of them are", async () => {
     store.window = 4_096;
     store.pages = [{ page: 1, text: `${"Nothing of note is said here. ".repeat(700)}The fee is 5%.` }];

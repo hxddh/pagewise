@@ -36,7 +36,8 @@ const SAID_CHARS = 2_000;
 function pagesIn(ranges: string): number[] {
   return ranges.split(",").flatMap((part) => {
     const [a, b = a] = part.trim().split(/[–-]/).map(Number);
-    return Number.isInteger(a) && Number.isInteger(b) ? Array.from({ length: Math.max(0, b! - a! + 1) }, (_, i) => a! + i) : [];
+    // Of nothing, `Number` makes page 0.
+    return a! >= 1 && Number.isInteger(a) && Number.isInteger(b) ? Array.from({ length: Math.max(0, b! - a! + 1) }, (_, i) => a! + i) : [];
   });
 }
 
