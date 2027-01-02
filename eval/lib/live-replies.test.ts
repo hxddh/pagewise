@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildOpeningText } from "../../src/lib/agent-view-context";
 import { docCache } from "../../src/lib/doc-cache";
 import { fromOllamaChat, toOllamaChat } from "../../src/model/ollama-chat";
-import { MODEL_CALL, forwardUrl, missedModelCall, pagesIn, readReply } from "../live/replies.mjs";
+import { MODEL_CALL, forwardUrl, missedModelCall, pagesIn, readReply, steadied } from "../live/replies.mjs";
 
 vi.mock("../../src/lib/finding-anchors", () => ({ pageRuns: vi.fn(async () => ({})) }));
 
@@ -90,6 +90,12 @@ describe("the live evaluation records what the app says to Ollama (57.0)", () =>
     expect(missedModelCall({ method: "POST", url: "http://localhost:11434/api/show", body: '{"model":"m"}' })).toBe(false);
     expect(missedModelCall({ method: "GET", url: "http://localhost:11434/api/tags", body: null })).toBe(false);
   });
+});
+
+it("asks for the same draw each time, where each road takes it (61.0)", () => {
+  expect(steadied("http://x/api/chat", { options: { num_ctx: 8192, temperature: 0.7 } }, 3)).toEqual({ options: { num_ctx: 8192, temperature: 0, seed: 3 } });
+  expect(steadied("http://x/v1/chat/completions", { model: "m" }, 3)).toEqual({ model: "m", temperature: 0, seed: 3 });
+  expect(steadied("http://x/v1/responses", { model: "m" }, 3)).toEqual({ model: "m", temperature: 0 });
 });
 
 describe("the pages a request carries", () => {

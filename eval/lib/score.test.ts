@@ -109,6 +109,18 @@ describe("the scorer, against answers whose grade is known", () => {
     expect([s.located, s.quoted, s.verified, s.marked]).toEqual([2, 2, 2, 2]);
   });
 
+  it("counts the quotes whose own words say what the sentence says (61.0)", async () => {
+    const quotes = async (answer: string) => {
+      const s = await score([rec("q", answer)], docs);
+      return [s.located + s.mismatch, s.judged, s.supported];
+    };
+    expect(await quotes(RECS[0]!.answer)).toEqual([2, 2, 2]);
+    // On its page, and about something else; a figure of its own; a lead-in.
+    expect(await quotes('The warranty lasts two years〔p2 "Late payment bears interest at 5%"〕.')).toEqual([1, 1, 0]);
+    expect(await quotes('Late payment bears interest at 9% per year〔p2 "Late payment bears interest at 5% per year"〕.')).toEqual([1, 1, 0]);
+    expect(await quotes('The document says:〔p2 "Late payment bears interest at 5% per year"〕')).toEqual([1, 0, 0]);
+  });
+
   it("says why an answer has no right page (58.0)", async () => {
     const asked = { answerWording: "The warranty period is 24 months" };
     const s = await score(

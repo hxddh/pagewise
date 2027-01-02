@@ -14,6 +14,10 @@
  * keeps N of them, taken round-robin across kinds so a short run still
  * covers every kind; --repeat=N asks each question N times (24.0), because
  * one sample of a sampled model says little — the baseline is three.
+ * Each request goes at temperature 0 with a seed (61.0), --seed=N (default 1)
+ * for the first time a question is asked and one more for each repeat.
+ * --sampled leaves the sampling to the app and the provider, as a reader has
+ * it, and for a model that takes no temperature.
  *
  * WHY THROUGH THE APP. The agent is not a function that can be called: its
  * system prompt, tools, read budget, record note and citation feedback are
@@ -37,7 +41,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installTauriMock } from "../../scripts/ui-harness/tauri-mock.mjs";
 import { QUESTIONS, answerWordings } from "../questions.ts";
-import { MODEL_CALL, forwardUrl, missedModelCall, pagesIn, readReply } from "./replies.mjs";
+import { MODEL_CALL, forwardUrl, missedModelCall, pagesIn, readReply, steadied } from "./replies.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
@@ -55,6 +59,9 @@ const OPENAI_BACKEND = !SCRIPTED && new URL(BASE).hostname === "api.openai.com";
 const APP = process.env.PW_EVAL_APP ?? "http://localhost:1420/";
 const PER_QUESTION_MS = Number(arg("timeout") ?? 240_000);
 const REPEAT = Math.max(1, Number(arg("repeat") ?? 1));
+const SAMPLED = SCRIPTED || process.argv.includes("--sampled");
+const SEED = Number(arg("seed") ?? 1);
+if (!Number.isInteger(SEED)) throw new Error("--seed takes a whole number");
 
 const docsFilter = arg("docs")?.split(",").filter(Boolean);
 const kindsFilter = arg("kinds")?.split(",").filter(Boolean);
@@ -228,6 +235,8 @@ function blind(url) {
 }
 
 async function ask(browser, q, run) {
+  const seed = SEED + run - 1;
+  const asSent = (route, body) => (SAMPLED ? body : steadied(route.request().url(), body, seed));
   const pdf = pdfFor(q.doc);
   if (!pdf) return null;
   const dump = dumpFor(q.doc);
@@ -293,7 +302,7 @@ async function ask(browser, q, run) {
         await route.fulfill({ json: { id: "s", object: "chat.completion", created: 1, model: "scripted", choices: [{ index: 0, message, finish_reason: "stop" }] } });
         return;
       }
-      const res = await forward(route, { ...body, model: MODEL }, deadline);
+      const res = await forward(route, asSent(route, { ...body, model: MODEL }), deadline);
       await route.fulfill({ status: res.status(), headers: { "content-type": "application/json" }, body: await res.text() });
     } catch {
       await route.abort().catch(() => {});
@@ -329,7 +338,7 @@ async function ask(browser, q, run) {
         if (OLLAMA && body.options?.num_ctx) sentNumCtx = body.options.num_ctx;
         let res;
         try {
-          res = await forward(route, body, deadline);
+          res = await forward(route, asSent(route, body), deadline);
           sse = await res.text();
         } catch (err) {
           // A slow local model can outlast the question's time; that question fails, the run goes on (39.0).
@@ -444,6 +453,7 @@ async function ask(browser, q, run) {
     answerWordings: answerWordings(q),
     facts: q.facts ?? [],
     model: MODEL,
+    ...(SAMPLED ? {} : { temperature: 0, seed }),
     answer: settledAnswer ?? result.text ?? "",
     error: result.error ?? null,
     steps: steps.length,

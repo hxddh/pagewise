@@ -169,6 +169,26 @@ same state rule the app's line under an answer uses (`answer-sentences.ts`),
 over the corpus pages the recording was made against — so the number the reader
 would see is measured, not a copy of it.
 
+### Two runs that can be compared
+
+`eval:live` asks at temperature 0 with a fixed seed (61.0), so two recordings of
+the same questions differ by the app and not by the draw. `--seed=N` is the seed
+of the first time a question is asked, and each `--repeat` takes the next one;
+the recording keeps both. `--sampled` leaves sampling as a reader has it, and is
+needed for a model that refuses a temperature. Not every server honours a seed.
+
+A recording is scored again with no model, after the scorer changed or from
+another machine:
+
+```
+PW_EVAL_RECORDING=path/to/run.jsonl npm run eval -- eval/live-score.eval.ts
+```
+
+"Supported" is the share of quotes found on their page whose own words say what
+the sentence before them says. `eval/support.eval.ts` holds the rule that decides
+it to sentences and quotes whose answer is known (`claims/quotes.json`, labelled
+by hand), in both directions.
+
 ## Corpus
 
 `eval/corpus/*.pdf` are generated and committed — see `build.mjs` and

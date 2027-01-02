@@ -14,6 +14,15 @@ export function forwardUrl(url, base) {
   return `${base}${url.endsWith("/responses") ? "/responses" : "/chat/completions"}`;
 }
 
+/**
+ * The same draw each time (61.0): temperature 0 and a seed, so that two recordings differ by what changed in the app.
+ * Ollama's own road takes both under `options`; the Responses API has no seed.
+ */
+export function steadied(url, body, seed) {
+  if (url.endsWith("/api/chat")) return { ...body, options: { ...body.options, temperature: 0, seed } };
+  return { ...body, temperature: 0, ...(url.endsWith("/responses") ? {} : { seed }) };
+}
+
 /** A POST that carries a conversation to a model, at an address `MODEL_CALL` does not know. */
 export function missedModelCall({ method, url, body }) {
   if (method !== "POST" || MODEL_CALL.test(url) || !body) return false;
