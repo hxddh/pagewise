@@ -11,8 +11,7 @@ import {
 } from "./finding-store";
 import {
   __resetStoreHealthForTests,
-  subscribeStoreProblem,
-  type StoreProblemReport,
+  storeStates,
 } from "./store-health";
 import { storeKey, useMemoryStoreBackend } from "./store-testkit";
 
@@ -29,18 +28,13 @@ const PATH = "/docs/paper.pdf";
 const OTHER = "/docs/other.pdf";
 const BODY_ID = "11111111-1111-4111-8111-111111111111";
 
-let reports: StoreProblemReport[] = [];
-let unsubscribe = () => {};
 
 beforeEach(() => {
   store.reset();
   __resetFindingStoreForTests();
   __resetStoreHealthForTests();
-  reports = [];
-  unsubscribe = subscribeStoreProblem((r) => reports.push(r));
 });
 afterEach(() => {
-  unsubscribe();
   __resetFindingStoreForTests();
   __resetStoreHealthForTests();
 });
@@ -87,7 +81,7 @@ describe("a record written by a later PageWise", () => {
     await flushFindingStore();
 
     expect(getFindings(PATH)).toHaveLength(1);
-    expect(reports).toEqual([{ file: "findings.json", problem: "newer" }]);
+    expect(storeStates()).toEqual([{ file: "findings.json", problem: "newer" }]);
   });
 });
 
@@ -107,7 +101,7 @@ describe("a record of any length (57.0)", () => {
     await loadFindings(PATH);
     addFinding(PATH, { pages: [3], claim: "one more", stamp: "s" });
     await flushFindingStore();
-    expect(reports).toEqual([]);
+    expect(storeStates()).toEqual([]);
     expect(written().map((d) => d.findings.length)).toEqual([2, ...Array.from({ length: 12 }, () => MAX_FINDINGS_PER_DOC)]);
     __resetFindingStoreForTests();
     expect(await loadFindings("/docs/full-11.pdf")).toHaveLength(MAX_FINDINGS_PER_DOC);

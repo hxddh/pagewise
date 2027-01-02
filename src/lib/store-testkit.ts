@@ -8,7 +8,7 @@
  */
 import rules from "../../src-tauri/store-rules.json";
 import type { StoreBackend } from "./atomic-store";
-import { __setStoreBackendForTests } from "./atomic-store";
+import { __setStoreBackendForTests, BACKED_UP_STORES, backupFileNames } from "./atomic-store";
 
 /** Refuse what Rust refuses: a disk kinder than the real one hid that no damaged settings file was ever replaced (59.0). */
 function check(rule: keyof typeof rules.rules, name: string): void {
@@ -23,6 +23,9 @@ const whole = (text: string, list: boolean) => {
     return false;
   }
 };
+
+/** When every backup on the tests' disk was written. */
+export const BACKUP_AT = 1_700_000_000_000;
 
 export interface MemoryStoreBackend extends StoreBackend {
   /** The raw text of every file, as the disk would hold it. */
@@ -47,6 +50,7 @@ export interface MemoryStoreBackend extends StoreBackend {
 
 export function createMemoryStoreBackend(): MemoryStoreBackend {
   const files = new Map<string, string>();
+  const goodBackup = (name: string) => BACKED_UP_STORES.includes(name) && backupFileNames(name).some((b) => whole(files.get(b) ?? "", false));
   const writes: { name: string; bytes: number }[] = [];
   let failure: Error | null = null;
   let failures = 0;
@@ -83,11 +87,15 @@ export function createMemoryStoreBackend(): MemoryStoreBackend {
       const text = files.get(name);
       if (text === undefined) return;
       if (whole(text, name.startsWith("chats/"))) throw new Error("the file is not damaged");
+      if (goodBackup(name)) throw new Error("it has a good backup");
       let n = 0;
       const copy = () => `${name}.damaged${n > 0 ? `.${n}` : ""}`;
       while (files.has(copy())) n += 1;
       files.set(copy(), text);
       files.delete(name);
+    },
+    async backup(name: string) {
+      return goodBackup(name) ? BACKUP_AT : null;
     },
     seed(name: string, value: unknown) {
       files.set(name, typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`);

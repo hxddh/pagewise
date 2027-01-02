@@ -20,6 +20,7 @@ import {
   readingPoint,
   scrollShiftForRelayout,
   scrollShiftForScale,
+  sheetRange,
   visibleRange,
   type PageSize,
 } from "./page-layout";
@@ -445,5 +446,14 @@ describe("a wide page among facing pages (56.0)", () => {
     expect(pageRoom(1.5, 1280)).toBe(Infinity);
     expect(pageRoom("fit-page", 1280)).toBe(Infinity);
     expect(pageRoom("fit-width", 1280)).toBe(1280 - 2 * FRAME_PADDING);
+  });
+});
+
+describe("the sheets of paper around the pages drawn (61.0)", () => {
+  it("go past them both ways, stay in the document, and are the same for a few pages of scrolling", () => {
+    expect(sheetRange({ first: 1, last: 3 }, 10)).toEqual({ first: 1, last: 10 });
+    const around = sheetRange({ first: 101, last: 103 }, 400);
+    expect([around.first <= 85, around.last >= 119]).toEqual([true, true]);
+    expect(sheetRange({ first: 102, last: 104 }, 400)).toEqual(around);
   });
 });

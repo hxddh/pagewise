@@ -25,7 +25,7 @@ export interface MessageRowProps {
   activity: string | null;
   /** Regenerate is offered on this row (it is the newest answer). */
   canRegenerate: boolean;
-  onRegenerate: () => void;
+  onRegenerate: (readAll?: boolean) => void;
   /** Keep a claim from this answer in the record. Absent with no document. */
   onKeep?: (claim: string, pages: number[], source: { body: string; messageId: string }) => void;
   /** Keep the answer's verified sentences, one record entry each. */

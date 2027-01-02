@@ -10,6 +10,8 @@
  *   located    quoted citations whose words are on the page they name —
  *              located here by the app's own check over the page's own runs
  *              (`lib/score.ts`), not read back from the UI
+ *   supported  of the quotes found after a sentence, those whose own words say what it says, and no figure of it
+ *              otherwise (61.0; `quote-support.ts`, itself held to labelled pairs by `support.eval.ts`)
  *   unfound    quoted citations whose page has text and not these words
  *   right page answers that cite at least one page carrying the wording the
  *              answer rests on — every wording, when it rests on several
@@ -64,27 +66,29 @@
  * property of this repository. The numbers are for comparing prompt changes
  * and models against each other on the same questions. A recording made with
  * `--repeat=N` counts every run as an answer: the shares are over samples.
+ *
+ * One recording again, wherever it is and with no model (61.0), against the baseline of its model:
+ *
+ *   PW_EVAL_RECORDING=path/to/run.jsonl npm run eval -- eval/live-score.eval.ts
  */
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { OUT, ROOT, corpusFiles, loadDoc } from "./lib/corpus";
 import { againstBaseline, kindTable, notRead, pct, score, scoreByKind, type Recording } from "./lib/score";
 
 function recordings(): Array<{ file: string; recs: Recording[]; baseline: boolean }> {
   const kept = join(ROOT, "eval/baselines");
-  const out: Array<{ file: string; recs: Recording[]; baseline: boolean }> = [];
-  for (const dir of [join(OUT, "live"), kept]) {
-    if (!existsSync(dir)) continue;
-    for (const f of readdirSync(dir).filter((x) => x.endsWith(".jsonl")).sort()) {
-      const recs = readFileSync(join(dir, f), "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l) as Recording);
-      out.push({ file: f, recs, baseline: dir === kept });
-    }
-  }
-  return out;
+  const inDir = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith(".jsonl")).sort().map((f) => join(dir, f)) : []);
+  const named = process.env.PW_EVAL_RECORDING?.split(",").map((f) => resolve(ROOT, f));
+  return [...(named ?? inDir(join(OUT, "live"))), ...inDir(kept)].map((path) => ({
+    file: basename(path),
+    recs: readFileSync(path, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as Recording),
+    baseline: dirname(path) === kept,
+  }));
 }
 
 describe("recorded answers from real models", () => {
@@ -98,13 +102,13 @@ describe("recorded answers from real models", () => {
       found.map(async ({ file, recs }) => ({ file, recs, model: recs[0]?.model ?? "?", ...(await score(recs, docs)) })),
     );
     const overall = [
-      "| recording | model | answers | cited | uncited factual | malformed | fixes | quoted | located | mismatch | unfound | out of range | right page | no citation | wrong page | not read | steps | sentences | marked | verified | unchecked (of them: numbers) |",
-      "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+      "| recording | model | answers | cited | uncited factual | malformed | fixes | quoted | located | supported | mismatch | unfound | out of range | right page | no citation | wrong page | not read | steps | sentences | marked | verified | unchecked (of them: numbers) |",
+      "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
       ...rows.map(
         (r) =>
           `| ${r.file} | ${r.model} | ${r.answers}${r.errors ? ` (${r.errors} failed)` : ""} | ${pct(r.cited, r.answers - r.errors)} | ` +
           `${r.uncitedFactual} | ${r.malformed} | ${r.corrections} | ` +
-          `${r.quoted}/${r.citations} | ${pct(r.located, r.quoted)} | ${r.mismatch} | ${r.unfound} | ${r.outOfRange} | ` +
+          `${r.quoted}/${r.citations} | ${pct(r.located, r.quoted)} | ${pct(r.supported, r.judged)} | ${r.mismatch} | ${r.unfound} | ${r.outOfRange} | ` +
           `${pct(r.rightPage, r.paged)} | ${r.noCitation} | ${r.wrongPage} | ${notRead(r, r.recs)} | ${r.meanSteps.toFixed(1)} | ${r.sentences} | ${r.marked} | ` +
           `${pct(r.verified, r.marked)} | ${r.unchecked} (${r.numbers}) |`,
       ),

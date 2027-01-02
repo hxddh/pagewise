@@ -491,12 +491,20 @@ fn remove_all(files: impl IntoIterator<Item = PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
+/// The newest backup that parses, and when it was written.
+fn last_good(path: &Path, generations: usize) -> Option<(String, Option<std::time::SystemTime>)> {
+    (0..generations).find_map(|g| {
+        let backup = backup_path(path, g);
+        let text = std::fs::read_to_string(&backup).ok()?;
+        parse(&text)?;
+        let at = std::fs::metadata(&backup).and_then(|m| m.modified()).ok();
+        Some((text, at))
+    })
+}
+
 /// Put the newest backup that parses back in place of a store file; false when there is none.
 pub(crate) fn restore_last_good(path: &Path, generations: usize) -> std::io::Result<bool> {
-    let Some(text) = (0..generations)
-        .filter_map(|g| std::fs::read_to_string(backup_path(path, g)).ok())
-        .find(|text| parse(text).is_some())
-    else {
+    let Some((text, _)) = last_good(path, generations) else {
         return Ok(false);
     };
     // The damaged file is kept beside it, never deleted: it is still the reader's.
@@ -538,16 +546,34 @@ pub async fn store_restore_cmd(app: AppHandle, name: String) -> Result<bool, Str
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
+/// When the copy a restore would put back was written, in milliseconds since 1970; none when there is none (61.0).
+#[tauri::command]
+pub async fn store_backup_cmd(app: AppHandle, name: String) -> Result<Option<f64>, String> {
+    let Some(generations) = backup_generations(&name) else {
+        return Ok(None);
+    };
+    let path = store_path(&app, &name)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        last_good(&path, generations).map(|(_, at)| {
+            at.and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0.0, |d| d.as_millis() as f64)
+        })
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))
+}
+
 /// Text read from documents, kept to spare reading it again.
 const CACHES: [&str; 2] = ["index-cache.json", "section-maps.json"];
 
 /// The stores begun again when damaged: choices the reader can make again, unfinished words, and since 60.0 what is
 /// made again by reading. Every other one is left as it is, for its backup or for the reader.
-const BEGUN_AGAIN: [&str; 6] = [
+const BEGUN_AGAIN: [&str; 7] = [
     "preferences.json",
     "models.json",
     "drafts.json",
     "recent.json",
+    "document-texts.json",
     CACHES[0],
     CACHES[1],
 ];
@@ -559,15 +585,18 @@ fn damaged_cache(name: &str) -> Option<&str> {
         .filter(|store| CACHES.contains(store))
 }
 
-/// Those, and a conversation of which no backup is good: the next question is written under its name.
+/// Those, a conversation of which no backup is good, since the next question is written under its name, and since
+/// 61.0 a store of the reader's own work that has none either: nothing could be saved in it again, ever.
 fn may_set_aside(name: &str) -> bool {
     BEGUN_AGAIN.contains(&name)
+        || BACKED_UP.contains(&name)
         || (name.starts_with(&format!("{CHATS_DIR}/")) && store_file_name(name).is_some())
 }
 
 /// Move a damaged file of these out of the way, to a name of its own beside it (59.0). It used to be deleted,
 /// which `store_delete_cmd` refuses outside the side directories: no setting could be changed again, ever.
-/// A file that reads is not moved: the front end is behind, and has to read it.
+/// A file that reads is not moved: the front end is behind, and has to read it. Nor is one with a good backup: that
+/// is the reader's to put back.
 fn set_aside(path: &Path) -> std::io::Result<()> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
@@ -578,6 +607,10 @@ fn set_aside(path: &Path) -> std::io::Result<()> {
     let whole = |v: serde_json::Value| if chat { v.is_array() } else { v.is_object() };
     if serde_json::from_slice(&bytes).is_ok_and(whole) {
         return Err(std::io::Error::other("the file is not damaged"));
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if BACKED_UP.contains(&name.as_ref()) && last_good(path, BACKUP_GENERATIONS).is_some() {
+        return Err(std::io::Error::other("it has a good backup"));
     }
     let target = free_damaged_path(path).ok_or_else(|| {
         std::io::Error::other(format!(
@@ -731,6 +764,33 @@ mod tests {
         for (dir, may) in table["dirs"].as_object().unwrap() {
             assert_eq!(is_allowed_side_dir(dir), may == true, "{dir}");
         }
+    }
+
+    #[test]
+    fn a_damaged_record_is_moved_aside_only_without_a_good_backup() {
+        let dir = std::env::temp_dir().join(format!("pw-aside-record-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in BACKED_UP {
+            assert!(may_set_aside(name));
+            let path = dir.join(name);
+            std::fs::write(&path, "{ half").unwrap();
+            std::fs::write(backup_path(&path, 0), "{ half too").unwrap();
+            std::fs::write(backup_path(&path, 2), "{}").unwrap();
+            let (text, at) = last_good(&path, BACKUP_GENERATIONS).unwrap();
+            assert_eq!((text.as_str(), at.is_some()), ("{}", true));
+            assert!(set_aside(&path).is_err(), "{name}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ half");
+            std::fs::remove_file(backup_path(&path, 2)).unwrap();
+            assert!(last_good(&path, BACKUP_GENERATIONS).is_none());
+            set_aside(&path).unwrap();
+            assert!(!path.exists());
+            assert_eq!(
+                std::fs::read_to_string(&damaged_paths(&path)[0]).unwrap(),
+                "{ half"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

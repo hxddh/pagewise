@@ -144,7 +144,7 @@ export class PagewiseChatTransport<
         // this before it decides whether the run goes on.
         onStepEnd: chainStepEnd(
           tracker.onStepEnd,
-          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, runHistory(validatedMessages)),
+          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, { ...runHistory(validatedMessages), readAll: runtimeContext.messageContext?.readAll }),
         ),
         // A deadline and the Stop button both abort the run; only the reason
         // tells them apart. See `noteRunTimedOut` (also wired in `createDocAgent`
@@ -248,6 +248,8 @@ export function checkCitationsOnce(
   let citedPage = false;
   /** The answer says something is not in the document: worth as much as was read of it, whatever was asked (60.0). */
   let denies = false;
+  /** The last look for something in the document found none of it. */
+  let inVain = false;
   noteNotDone([]);
   noteClosestPassage(null);
   noteCoverage(null);
@@ -285,7 +287,8 @@ export function checkCitationsOnce(
     }
     // The lines that answer a correction are not the answer: what it was found for stands.
     if (!citationsRepaired && !actionNudged) {
-      denies = absencesIn(answer).length > 0;
+      // In whatever words it is said, an answer that looked, found nothing and cites nothing is one (61.0).
+      denies = absencesIn(answer).length > 0 || (inVain && !answer.includes("〔"));
       const { closestPassage } = await import("./closest-passage");
       noteClosestPassage(actions.topic() ? closestPassage(docCache.getPages(path), actions.topic(), answer) : null);
     }
@@ -295,7 +298,7 @@ export function checkCitationsOnce(
       const [{ cachedOcrPage }, { MIN_INDEX_CHARS }] = await Promise.all([import("./ocr/ocr-service"), import("./page-text-merge")]);
       const looked = (page: number) => (cachedOcrPage(path, page)?.text.trim().length ?? Infinity) < MIN_INDEX_CHARS;
       const blank = docCache.getPages(path).filter((p) => !p.text.trim() && !seen.has(p.page) && looked(p.page)).length;
-      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages } : null);
+      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages, ...(asked.readAll ? { asked: true } : {}) } : null);
     } else noteCoverage(null);
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
@@ -313,7 +316,10 @@ export function checkCitationsOnce(
     return answer;
   };
   return async (step) => {
-    for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
+    for (const result of step.toolResults ?? []) {
+      for (const page of pagesOf(result)) read.add(page);
+      inVain = foundNothing(result);
+    }
     const heard = heardSteers();
     for (const words of heard.slice(heardOf)) {
       actions.hear(words);
@@ -345,6 +351,8 @@ export function checkCitationsOnce(
       if (actions.acted()) return;
       // The words may ask for something, and nothing was done: the model is asked, once, whether they did (58.0, 60.0).
       const nothingThere = !citedPage && !mayAsk.includes("undo") && !mayAsk.includes("export") && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
+      // "I found none to mark" is the model's word for it, and the reader sees that nothing was (61.0); 〔—〕 is a statement about the document, which has been checked as one.
+      if (nothingThere) noteNotDone(actions.notDone(claimed, hasNotInDocumentMark(answer)));
       if (!nothingThere && !actionNudged && waitingSteer().length === 0) {
         actionNudged = true;
         standing = answer;
@@ -398,6 +406,12 @@ function pagesOf(result: unknown): number[] {
   const { toolName, output } = (result ?? {}) as { toolName?: string; output?: { page?: number; pages?: Array<{ page?: number }> } };
   if (toolName === "look") return output?.page ? [output.page] : [];
   return toolName === "read" && Array.isArray(output?.pages) ? output.pages.flatMap((p) => p?.page ?? []) : [];
+}
+
+/** A search of the document with no hit. */
+function foundNothing(result: unknown): boolean {
+  const { toolName, output } = (result ?? {}) as { toolName?: string; output?: { hits?: unknown } };
+  return toolName === "search" && Array.isArray(output?.hits) && output.hits.length === 0;
 }
 
 /** What a `search` call looked for. */

@@ -44,6 +44,8 @@ export interface SendDocumentMessageOptions {
   docKind: "pdf" | "image";
   viewingPage: number;
   totalPages: number;
+  /** Asked again of all the pages, by an answer that had read some of them (61.0). */
+  readAll?: boolean;
   /** The question is in the transcript from here on: a failure is retried there, not typed again. */
   onAsked?: () => void;
 }
@@ -509,6 +511,7 @@ export function useDocAgent(chatId: string | null = null) {
         viewingPage: opts.viewingPage,
         totalPages: opts.totalPages,
         userText: text,
+        ...(opts.readAll ? { readAll: true } : {}),
       };
       // Asked again: about the words it was first asked about, unless others are selected now (52.0).
       const first = messageId ? (before ?? messagesRef.current).find((m) => m.id === messageId) : undefined;
@@ -660,7 +663,9 @@ export function useDocAgent(chatId: string | null = null) {
       const failed = messagesRef.current.at(-1);
       const resumed = failed && failed.id !== answerBeforeRef.current ? resumableAnswer(failed) : null;
       const question = findLastMessage(messagesRef.current, (m) => m.role === "user");
-      if (!failed || !resumed || !question) return regenerateDocumentMessage(opts);
+      // One that reached its end and did not do what was asked would end the same from there (61.0).
+      const ended = failed && getPageWiseMetadata(failed);
+      if (!failed || !resumed || !question || ended?.notDone || ended?.coverage) return regenerateDocumentMessage(opts);
       const text = extractUserText(question);
       const sendOpts = { ...opts, viewingPage: getPageWiseMetadata(question)?.asked?.page ?? opts.viewingPage, text };
       return whileSending(async (sendGen) => {

@@ -64,6 +64,13 @@ describe("what was done, by the results and the stores (59.0)", () => {
     expect(run.notDone()).toBeUndefined();
   });
 
+  it("an undo that came to nothing is told, whatever was said (61.0)", async () => {
+    store.marks = [mark("The fee is 5%.")];
+    const run = runOf(user("Remove the highlights"));
+    await run.say("The fee is 5%.");
+    expect(run.notDone()).toEqual(["unmark"]);
+  });
+
   it("nothing is asked where there is nothing to take back", async () => {
     const run = runOf(user("Delete it"));
     await run.say("There is none.");
@@ -140,6 +147,38 @@ describe("how much was read, under an answer that something is not there (60.0)"
     store.looked.clear();
     await run.say("文档没有规定违约金。〔—〕");
     expect(run.coverage()).toEqual({ read: 3, of: 4 });
+  });
+
+  // 61.0: in other words, or with the mark after the full stop.
+  it.each([
+    "合同中没有关于转租的内容。", "合同里没有关于转租的条款。", "文中找不到该信息。", "未见相关约定。", "There is no clause on subletting.", "I could not find anything about subletting.",
+    "The agreement is silent on subletting.", "No court is named. 〔—〕", "The fee is 5% 〔p1 \"The fee is 5%\"〕. No court is named. 〔—〕", "The document does not provide any details of it.",
+  ])("however it is said: %s", async (answer) => {
+    noteOpeningPages([1]);
+    const run = runOf(user("Is there a penalty?"));
+    await run.say(answer);
+    expect(run.coverage()).toEqual({ read: 1, of: 4 });
+  });
+
+  it.each([
+    "The Supplier has no liability for lost profits.", "The supplier does not provide insurance.", "乙方没有提供任何担保，甲方未列出设备清单。", "The tenant may not sublet.", "未经甲方同意，乙方不得转租。",
+    "No fee is due before 1 May.", "The fee is 5%.",
+  ])("and not under what the document does say: %s", async (answer) => {
+    noteOpeningPages([1]);
+    const run = runOf(user("Is there a penalty?"));
+    await run.say(answer);
+    expect(run.coverage()).toBeUndefined();
+  });
+
+  it("nor is the wording needed where it looked and found nothing", async () => {
+    noteOpeningPages([1]);
+    const run = runOf(user("Gibt es eine Vertragsstrafe?"));
+    await run.call("search", { hits: [] });
+    await run.say("Eine Vertragsstrafe ist nicht geregelt.");
+    expect(run.coverage()).toEqual({ read: 1, of: 4 });
+    await run.call("search", { hits: [{ page: 2 }] });
+    await run.say("Ja, es gibt eine.");
+    expect(run.coverage()).toBeUndefined();
   });
 
   it("counts what the conversation had read", async () => {

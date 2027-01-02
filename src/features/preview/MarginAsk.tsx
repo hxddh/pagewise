@@ -31,7 +31,7 @@ export interface MarginAskState {
   onDismissError?: () => void;
   /** The question the error is about, and asking it again. */
   failedQuestion?: string | null;
-  onRetry?: () => void;
+  onRetry?: (readAll?: boolean) => void;
   /** The latest answer, as the model wrote it (markdown, citation markers and all). */
   reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; metadata?: PageWiseMessageMetadata; live?: boolean } | null;
   onDismissReply?: () => void;
@@ -156,21 +156,25 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     const stack = stackRef.current;
     const wrap = stack?.closest<HTMLElement>(".preview-canvas-wrap");
     if (!stack || !wrap) return;
+    // On each that uses it (61.0): handed down with `inherit`, WebKit never heard of a change, and the answer
+    // was drawn over the page that had not moved.
+    const users = [...wrap.querySelectorAll<HTMLElement>(".pdf-scroller, .pdf-scroller-column, .pdf-scroller-tail")];
+    const set = (name: string, value: string | null) => users.forEach((el) => el.style.setProperty(name, value));
     const publish = () => {
       const reach = beside || !card ? BAR_REACH : wrap.getBoundingClientRect().bottom - stack.getBoundingClientRect().top;
-      wrap.style.setProperty("--margin-ask-clearance", `${Math.max(0, Math.round(reach))}px`);
+      set("--margin-ask-clearance", `${Math.max(0, Math.round(reach))}px`);
     };
     publish();
-    wrap.style.setProperty("--page-shift", `${-shift}px`);
+    set("--page-shift", `${-shift}px`);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
     ro?.observe(stack);
     ro?.observe(wrap);
     return () => {
       ro?.disconnect();
-      wrap.style.removeProperty("--margin-ask-clearance");
-      wrap.style.removeProperty("--page-shift");
+      set("--margin-ask-clearance", null);
+      set("--page-shift", null);
     };
-  }, [beside, card, shift]);
+  }, [beside, card, path, shift]);
 
   // A word in the page's own margin until it is wanted (58.0): never over what is being read.
   const resting = !card && !ask.busy && !ask.draft.trim();
@@ -234,7 +238,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           {(!ask.busy || onDismiss) && <div className="margin-reply-actions">
             <AnswerConcerns sentences={sentences} />
             {failed && (
-              <Button variant="secondary" size="sm" disabled={ask.busy} onClick={ask.onRetry}>
+              <Button variant="secondary" size="sm" disabled={ask.busy} onClick={() => ask.onRetry?.()}>
                 {t("agent.retry")}
               </Button>
             )}

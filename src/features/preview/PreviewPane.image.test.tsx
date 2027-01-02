@@ -66,6 +66,7 @@ vi.mock("../../lib/pdf", () => ({
 }));
 
 import { PreviewPane } from "./PreviewPane";
+import { indexPageInBackground } from "../../document/index-queue";
 import type { LoadedDocument } from "../../lib/types";
 
 afterEach(() => {
@@ -85,6 +86,19 @@ const IMAGE: LoadedDocument = {
 function mount(extra: Partial<Parameters<typeof PreviewPane>[0]> = {}) {
   return render(<PreviewPane doc={IMAGE} page={1} onPageChange={() => {}} onAskAboutSelection={() => {}} {...extra} />);
 }
+
+describe("a page is recognised only once it is known to have no words", () => {
+  it("waits while the file's own words are still being read (61.0)", async () => {
+    const read = vi.mocked(indexPageInBackground);
+    read.mockClear();
+    const empty: LoadedDocument = { ...IMAGE, pages: [{ page: 1, text: "", source: "native" }] };
+    const view = render(<PreviewPane doc={{ ...empty, extracting: true }} page={1} onPageChange={() => {}} />);
+    await act(() => new Promise<void>((r) => setTimeout(r, 300)));
+    expect(read).not.toHaveBeenCalled();
+    view.rerender(<PreviewPane doc={empty} page={1} onPageChange={() => {}} />);
+    await waitFor(() => expect(read).toHaveBeenCalledWith("/scan.png", 1));
+  });
+});
 
 describe("a standalone image as a page (v31.1)", () => {
   it("can be zoomed", () => {

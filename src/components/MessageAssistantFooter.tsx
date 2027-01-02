@@ -34,7 +34,7 @@ interface MessageAssistantFooterProps {
   message: PageWiseUIMessage;
   live?: boolean;
   canRegenerate?: boolean;
-  onRegenerate?: () => void;
+  onRegenerate?: (readAll?: boolean) => void;
   onCopy?: () => void;
   /**
    * Keep this answer in the record. Absent when there is no document open.
@@ -441,7 +441,7 @@ function MessageAssistantFooterInner({
         {canRegenerate && onRegenerate && (
           <Button
             variant="ghost" size="sm" icon className="message-action-btn"
-            onClick={onRegenerate}
+            onClick={() => onRegenerate()}
             title={t("agent.regenerate")}
             aria-label={t("agent.regenerate")}
           >

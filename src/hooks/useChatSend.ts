@@ -27,9 +27,9 @@ export interface ChatSend {
   /** Attempt a send. True when the text left the composer. */
   send: (text: string, opts?: SendOptions) => Promise<boolean>;
   /** Regenerate the newest answer, reusing the page the reader is on now. */
-  regenerate: () => Promise<void>;
+  regenerate: (readAll?: boolean) => Promise<void>;
   /** The error's own button: goes on from what the failed answer had read. */
-  retry: () => Promise<void>;
+  retry: (readAll?: boolean) => Promise<void>;
 }
 
 export interface ChatSendDeps {
@@ -160,7 +160,7 @@ export function useChatSend({
     ],
   );
 
-  const askAgain = useCallback(async (how: "regenerate" | "retry") => {
+  const askAgain = useCallback(async (how: "regenerate" | "retry", readAll?: boolean) => {
     if (!doc || interactionBusy) return;
     // Tool-capability is a heuristic; only a missing key hard-blocks (see send).
     if (!hasApiKey) {
@@ -174,10 +174,11 @@ export function useChatSend({
       docKind: doc.kind,
       viewingPage: pageRef.current,
       totalPages: doc.totalPages,
+      ...(readAll ? { readAll } : {}),
     });
   }, [doc, agent, interactionBusy, hasApiKey, onConfigureApi, stickToBottomRef]);
 
-  const regenerate = useCallback(() => askAgain("regenerate"), [askAgain]);
-  const retry = useCallback(() => askAgain("retry"), [askAgain]);
+  const regenerate = useCallback((readAll?: boolean) => askAgain("regenerate", readAll), [askAgain]);
+  const retry = useCallback((readAll?: boolean) => askAgain("retry", readAll), [askAgain]);
   return { send, regenerate, retry };
 }

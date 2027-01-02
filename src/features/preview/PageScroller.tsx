@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildScaleKey, measurePages, prerenderPageInIdle } from "../../lib/pdf";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
 import { wheelZoomFactor, type ZoomMode } from "../../lib/zoom";
@@ -26,6 +26,7 @@ import {
   scrollShiftForRelayout,
   scrollShiftForScale,
   twoPageScale,
+  sheetRange,
   visibleRange,
   wideFit,
   type PageLayout,
@@ -726,6 +727,7 @@ export function PageScroller({
   for (let p = first; p <= last; p++) mountedPages.push(p);
   for (let p = Math.max(selected?.from ?? 1, last + 1); p <= heldTo; p++) mountedPages.push(p);
 
+  const sheets = sheetRange({ first, last }, pageCount);
   const columnWidth = contentWidth(layout, 0) - 2 * FRAME_PADDING;
   const slots: React.ReactNode[] = [];
   const gutters: React.ReactNode[] = [];
@@ -783,6 +785,7 @@ export function PageScroller({
       aria-label={doc.name}
     >
       <div className="pdf-scroller-column" style={{ height: layout.total, minWidth: columnWidth }}>
+        <Sheets layout={layout} first={sheets.first} last={sheets.last} />
         {slots}
         {gutters}
       </div>
@@ -793,3 +796,20 @@ export function PageScroller({
     </div>
   );
 }
+
+/** The paper of the pages around, with nothing on it yet: the compositor scrolls on before a page is made, and showed the bare desk (61.0). */
+const Sheets = memo(function Sheets({ layout, first, last }: { layout: PageLayout; first: number; last: number }) {
+  const sheets: React.ReactNode[] = [];
+  for (let i = first - 1; i < last; i++) {
+    const shift = layout.shifts[i] ?? 0;
+    sheets.push(
+      <div
+        key={i}
+        className="pdf-sheet"
+        aria-hidden
+        style={{ top: layout.tops[i] ?? 0, width: layout.widths[i] ?? 0, height: layout.heights[i] ?? 0, left: shift ? `calc(50% + ${shift}px)` : undefined }}
+      />,
+    );
+  }
+  return sheets;
+});

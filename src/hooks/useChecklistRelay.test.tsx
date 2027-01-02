@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage } from "ai";
 import type { Finding } from "../lib/finding-store";
-import type { Playbook } from "../lib/playbooks";
+import { parseCustomPlaybook, type Playbook } from "../lib/playbooks";
 
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 const store = vi.hoisted(() => ({ findings: [] as Finding[] }));
@@ -17,7 +17,9 @@ const {
   checklistTask,
   claimChecklistRun,
   endChecklistTask,
+  launchPrompt,
   MAX_RELAY_LEGS,
+  relayLegs,
   relayNext,
   setChecklistRelay,
   startChecklistTask,
@@ -71,6 +73,56 @@ describe("useChecklistRelay (47.0)", () => {
     claimChecklistRun(PATH, { at: 0, prompt, after: messages.at(-1)?.id });
     startChecklistRelay(PATH, "s");
   }
+
+  it("goes through every item of a long checklist, part by part (61.0)", () => {
+    const text = Array.from({ length: 60 }, (_, i) => `- Item ${i + 1}: point ${i + 1}`).join("\n");
+    const long = parseCustomPlaybook(text, "Long")!;
+    expect(long.items).toHaveLength(60);
+    const given = (prompt: string) => [...prompt.matchAll(/^\d+\. \[[^\]]*\] (Item \d+):/gm)].map((m) => m[1]!);
+    const task = startChecklistTask(PATH, long, "en");
+    const first = launchPrompt(task, []);
+    expect(given(first)).toEqual(long.items.slice(0, 24).map((i) => i.key));
+    claimChecklistRun(PATH, { at: 0, prompt: first });
+    startChecklistRelay(PATH, "s");
+    const sent = [first];
+    const send = vi.fn((prompt: string, opts: SendOptions) => {
+      sent.push(prompt);
+      opts.onDispatch?.(undefined as never);
+    });
+    let messages = [user("u0", first), answer("a0", "stop")];
+    const view = renderHook(({ busy, list }) => useChecklistRelay({ path: PATH, stamp: "s", busy, failed: false, messages: list, send }), { initialProps: { busy: true, list: messages } });
+    for (let n = 1; n < 12 && sent.length === n; n += 1) {
+      // One of each part is left without an entry: it waits for the others.
+      store.findings = [...store.findings, ...given(sent.at(-1)!).slice(0, n < 4 ? -1 : undefined).map(entry)];
+      act(() => view.rerender({ busy: false, list: messages }));
+      if (sent.length === n) break;
+      messages = [...messages, user(`u${n}`, sent.at(-1)!), answer(`a${n}`, "stop")];
+      act(() => view.rerender({ busy: true, list: messages }));
+    }
+    expect(sent.map((p) => given(p).length)).toEqual([24, 24, 14, 1]);
+    expect(given(sent[1]!)[0]).toBe("Item 25");
+    const progress = checklistProgress(checklistTask(PATH)!, store.findings, "s");
+    expect([progress.total, progress.open, checklistTask(PATH)!.relay]).toEqual([60, 0, undefined]);
+    // Run again when all of it is in the record, it is checked again, all of it.
+    expect(given(launchPrompt(startChecklistTask(PATH, long, "en"), store.findings))).toHaveLength(60);
+  });
+
+  it("has parts enough for items with much text, of which one takes few (61.0)", () => {
+    const text = Array.from({ length: 24 }, (_, i) => `- Item ${i + 1}: ${"what it asks ".repeat(150)}`).join("\n");
+    const wordy = parseCustomPlaybook(text, "Wordy")!;
+    const given = (prompt: string) => [...prompt.matchAll(/^\d+\. \[[^\]]*\] (Item \d+):/gm)].map((m) => m[1]!);
+    const first = given(launchPrompt(startChecklistTask(PATH, wordy, "en"), []));
+    expect(wordy.items).toHaveLength(24);
+    expect(first.length).toBeLessThan(8);
+    expect(relayLegs(checklistTask(PATH)!)).toBe(MAX_RELAY_LEGS + Math.ceil(24 / first.length) - 1);
+  });
+
+  it("takes items that begin alike for two (61.0)", () => {
+    const start = "The Supplier shall at all times and at its own cost";
+    const two = parseCustomPlaybook(`- ${start} insure the goods\n- ${start} repair the goods`)!;
+    const done = checklistProgress(startChecklistTask(PATH, two, "en"), [entry(two.items[0]!.key)], "s");
+    expect([done.total, done.open]).toEqual([2, 1]);
+  });
 
   it("continues on its own when a part ends having recorded something, and says which part it is on", () => {
     const send = vi.fn();

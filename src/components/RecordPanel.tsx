@@ -134,6 +134,45 @@ function prefersReducedMotion(): boolean {
  * Lightweight zero-dependency arrival/exit list transition replacing `motion/react`
  * (`-142.8 KB` minified JS) while honouring `prefers-reduced-motion` identically (30.0).
  */
+/** More rows than a tall window shows. */
+const FIRST_ROWS = 24;
+
+/** As many as are drawn in one go: a jump to the end takes several. */
+const MOST_ROWS = 72;
+/** How far ahead of what is on screen rows are drawn. */
+const AHEAD_PX = 1200;
+
+/**
+ * How many rows to draw, and how high a gap stands for the others (61.0): a screenful with the panel, and more as the
+ * reader comes near them. All 500 at once stopped the app for 0.3 s. `gap` goes on what stands after the last row.
+ */
+function useDrawnRows(count: number): { drawn: number; gap: (el: HTMLElement | null) => void; gapHeight: number } {
+  const [{ drawn, row }, setDrawn] = useState({ drawn: FIRST_ROWS, row: 0 });
+  const [gap, setGap] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!gap) return;
+    const watch = new IntersectionObserver(
+      ([seen]) => {
+        if (!seen) return;
+        const top = gap.getBoundingClientRect().top;
+        const each = Math.max(1, (top - gap.parentElement!.getBoundingClientRect().top) / drawn);
+        const near = seen.isIntersecting && seen.rootBounds ? Math.min(Math.ceil((seen.rootBounds.bottom - top) / each) + FIRST_ROWS, MOST_ROWS) : 0;
+        setDrawn({ drawn: drawn + near, row: each });
+      },
+      { root: scrollerOf(gap), rootMargin: `${AHEAD_PX}px 0px` },
+    );
+    watch.observe(gap);
+    return () => watch.disconnect();
+  }, [gap, drawn]);
+  return { drawn, gap: setGap, gapHeight: Math.max(0, count - drawn) * row };
+}
+
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+  let at = el.parentElement;
+  while (at && !/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement;
+  return at;
+}
+
 function AnimatedList<T>({
   items,
   keyOf,
@@ -144,6 +183,7 @@ function AnimatedList<T>({
   renderItem: (item: T, style: CSSProperties | undefined) => ReactNode;
 }) {
   const reduced = prefersReducedMotion();
+  const { drawn, gap, gapHeight } = useDrawnRows(items.length);
   // What the list showed last, what has finished arriving, and what is leaving —
   // state adjusted while rendering when `items` changes (47.0), where refs written
   // during render kept the React Compiler off the whole panel.
@@ -196,11 +236,12 @@ function AnimatedList<T>({
     };
   }, [reduced, items, keyOf, settled, exiting]);
 
+  const rest = drawn < items.length && <li ref={gap} aria-hidden style={{ height: gapHeight }} />;
   if (reduced) {
-    return <>{items.map((item) => renderItem(item, undefined))}</>;
+    return <>{items.slice(0, drawn).map((item) => renderItem(item, undefined))}{rest}</>;
   }
 
-  const combined: Array<{ item: T; phase: "steady" | "enter" | "exit" }> = items.map((item) => ({
+  const combined: Array<{ item: T; phase: "steady" | "enter" | "exit" }> = items.slice(0, drawn).map((item) => ({
     item,
     phase: settled.has(keyOf(item)) ? "steady" : "enter",
   }));
@@ -226,6 +267,7 @@ function AnimatedList<T>({
               : { transition: ENTRY_TRANSITION };
         return renderItem(item, phase === "steady" ? undefined : style);
       })}
+      {rest}
     </>
   );
 }
@@ -584,6 +626,7 @@ function RecordMatrixTable({
   onRevealFinding?: (id: string, page: number) => void;
 }) {
   const { t } = useI18n();
+  const { drawn, gap, gapHeight } = useDrawnRows(rows.length);
   return (
     <div className="record-matrix-wrap">
       <table className="record-matrix-table">
@@ -595,7 +638,7 @@ function RecordMatrixTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((finding, i) => (
+          {rows.slice(0, drawn).map((finding, i) => (
             <RecordMatrixRow
               key={finding.id}
               path={path}
@@ -609,13 +652,14 @@ function RecordMatrixTable({
               onRevealFinding={onRevealFinding}
             />
           ))}
+          {drawn < rows.length && <tr ref={gap} aria-hidden style={{ height: gapHeight }} />}
         </tbody>
       </table>
     </div>
   );
 }
 
-function RecordMatrixRow({
+const RecordMatrixRow = memo(function RecordMatrixRow({
   path,
   finding,
   all,
@@ -683,7 +727,7 @@ function RecordMatrixRow({
       </td>
     </tr>
   );
-}
+});
 
 /**
  * The reader's marks, as the document's other half of its ledger.
@@ -806,7 +850,7 @@ function MarksSection({
  * to the text is the failure this record has to avoid, and the assistant is
  * told these again on the next question.
  */
-function RecordEntry({
+const RecordEntry = memo(function RecordEntry({
   path,
   finding,
   all,
@@ -1011,7 +1055,7 @@ function RecordEntry({
       </div>
     </li>
   );
-}
+});
 
 /**
  * The one line that says how far to trust this, and the one control that can

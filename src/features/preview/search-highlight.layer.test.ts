@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { noteSpans } from "../../lib/letter-places";
 import type { PageGeometry } from "../../lib/pdf";
-import { highlightOccurrences, joinRuns, layerBoxesForRange, quoteBoxes } from "./search-highlight";
+import { highlightOccurrences, joinRuns, layerBoxesForRange, onTheirLines, quoteBoxes } from "./search-highlight";
 
 const items = (...texts: string[]) => texts.map((text, i) => ({ text, rect: { x: 0, y: 700 - i * 20, width: 100, height: 12 } }));
 
@@ -116,4 +116,15 @@ describe("a followed citation lights its words (55.0)", () => {
     const [box] = quoteBoxes([rect], geometry, layerOf(["x"], ["within thirty days of receipt"]));
     expect([box!.left, box!.width]).toEqual([0, 0.29]);
   });
+});
+
+it("a cited passage is as tall as its line, and not as one of another size or a turned one (61.0)", () => {
+  const layer = layerOf(["the line"], ["turned"]);
+  const place = (i: number, x: number, y: number, w: number, h: number) => (layer.querySelectorAll("span")[i]!.getBoundingClientRect = () => new DOMRect(x, y, w, h));
+  place(0, 0, 100, 400, 20);
+  place(1, 500, 0, 12, 400);
+  const run = { left: 0.1, top: 0.101, width: 0.1, height: 0.014 };
+  expect(onTheirLines([run], layer)).toEqual([{ ...run, top: 0.1, height: 0.02 }]);
+  for (const other of [{ ...run, height: 0.05, top: 0.09 }, { ...run, left: 0.5, width: 0.01 }, { ...run, top: 0.6 }]) expect(onTheirLines([other], layer)).toEqual([other]);
+  expect(onTheirLines([run], null)).toEqual([run]);
 });

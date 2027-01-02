@@ -23,20 +23,22 @@
 .search-highlight {
   position: absolute;
   mix-blend-mode: multiply;
-  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  /* The system's accent and no other (61.0): yellow on a page is the reader's own. */
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
   border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
   animation: popover-in var(--transition);
 }
 
 /* The ring is outside the box (54.0): inside, it ran over the word's first and last letters. */
 .search-highlight-focus {
-  background: color-mix(in srgb, var(--mark-highlight) 80%, transparent);
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
   outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 :root[data-page="dim"] .search-highlight {
   mix-blend-mode: screen;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 :root[data-page="dim"] .search-highlight-focus {
@@ -51,9 +53,9 @@
 
 .citation-highlight {
   position: absolute;
+  mix-blend-mode: multiply;
   background: color-mix(in srgb, var(--finding) 26%, transparent);
   border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--finding) 60%, transparent);
   /*
    * A decay, not an appearance (18.0). The highlight used to arrive at its
    * resting strength; the reader follows a citation to find a phrase, and the
@@ -214,10 +216,8 @@
   border-color: var(--mark-deep);
 }
 
-.pdf-mark-text:hover,
-.pdf-mark-text:focus-visible,
-.pdf-mark-text.pdf-mark-selected,
-.pdf-mark-text.pdf-mark-hovered {
+/* Picked, it keeps its wash: the outline says it (61.0). */
+.pdf-mark-text:is(:hover, :focus-visible, .pdf-mark-hovered):not(.pdf-mark-selected) {
   background: color-mix(in srgb, var(--mark-wash) var(--mark-lit), transparent);
 }
 

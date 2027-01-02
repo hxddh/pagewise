@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const disk = vi.hoisted(() => ({ data: new Map<string, unknown>(), saves: 0 }));
 vi.mock("./atomic-store", () => ({
+  writeAnew: (_file: string, _runtime: unknown, write: () => Promise<unknown>) => write(),
   createAtomicStore: (file: string) => {
     expect(file).toBe("reader-context.json");
     return {
@@ -44,6 +45,13 @@ describe("the reader's saved checklists (v44)", () => {
     const list = await loadChecklists();
     expect(list).toHaveLength(MAX_SAVED_CHECKLISTS);
     expect(list[0]!.text).toBe(`- Item ${MAX_SAVED_CHECKLISTS + 2}`);
+  });
+
+  it("keeps the whole of a long one, and never a part (61.0)", async () => {
+    const text = Array.from({ length: 120 }, (_, i) => `- Item ${i}: what the contract says of the matter, and on which page`).join("\n");
+    expect((await saveChecklist(text, 1))[0]!.text).toBe(text);
+    expect((await loadChecklists())[0]!.text).toBe(text);
+    expect(await saveChecklist("- A long one\n".repeat(9_000), 2)).toHaveLength(1);
   });
 
   it("forgets one on request, and ignores blank text", async () => {

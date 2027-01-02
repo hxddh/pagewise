@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { afterFirstPaint } from "./after-first-paint";
+import { isWebKitGtk } from "./webview";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import rendererUrl from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url";
 
@@ -16,7 +17,10 @@ export async function getPdfJs() {
     // Without OffscreenCanvas (WebKitGTK before 2.40), or if the renderer fails
     // to start, pdf.js renders on the main thread exactly as before — see
     // `paintPage` in pdf.ts for the per-render fallback.
-    pdfjsModule.GlobalWorkerOptions.rendererSrc = rendererUrl;
+    //
+    // Not on WebKitGTK (61.0): there every picture handed to that worker is lost, without an error, so
+    // scans were blank and figures missing. Drawing on the main thread measured no slower.
+    if (!isWebKitGtk()) pdfjsModule.GlobalWorkerOptions.rendererSrc = rendererUrl;
   }
   // An open needs the worker anyway, and only one that has answered is handed to pdf.js.
   const early = await earlyWorker;

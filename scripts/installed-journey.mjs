@@ -22,9 +22,13 @@ import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { fixturePdf } from "./installed-app.mjs";
+import { darkestUnderMark, decodePng, fixturePdf } from "./installed-app.mjs";
 
 const ANSWER = "The local model answered this question.";
+/** Black words under a highlight are darker than this where it lets them through; covered, they were 140 of 255 (61.0). */
+const BLACK = 90;
+/** Out with their highlights over the words, on macOS and Linux; anything after them is held to it. */
+const KNOWN_COVERED = ["59.0.0", "60.0.0"];
 
 /** Where the app keeps its record: Tauri's `app_data_dir`. */
 export function dataDir(platform = process.platform, env = process.env, home = homedir()) {
@@ -202,6 +206,8 @@ async function journey(app) {
   const [first, second] = [resolve("journey.pdf"), resolve("journey-renamed.pdf")];
   const model = await localModel();
   let lost = false;
+  const picture = resolve("shots", "journey-renamed.png");
+  let [inked, covered] = [null, false];
   try {
     rmSync(second, { force: true });
     writeFileSync(first, fixturePdf({ marked: true }));
@@ -224,7 +230,18 @@ async function journey(app) {
       await until(60, drawn);
       // From the page on it has half a minute to read its record and write it under the new name.
       await until(30, () => !verdict(before, marksIn(basename(second)), true).lost);
-      shot("journey-renamed.png");
+      // Half a second after the page is drawn its words may still be on their way to the screen.
+      const darkest = await until(20, () => {
+        shot("journey-renamed.png");
+        const seen = existsSync(picture) ? darkestUnderMark(decodePng(readFileSync(picture))) : null;
+        // Lighter than any covered word: the page's words are not there yet.
+        if (seen !== null && seen < 200) inked = seen;
+        return seen !== null && seen < BLACK;
+      });
+      if (!darkest && inked !== null) {
+        covered = true;
+        say(`the highlight lies over its words instead of letting them through: the darkest is ${inked} of 255`, KNOWN_COVERED.includes(process.env.VERSION_WANTED) ? "::warning::" : "::error::");
+      } else say(darkest ? "the words under the highlight are black" : "the highlight was not seen on the screen", darkest ? "" : "::warning::");
     }
     const marks = verdict(before, marksIn(basename(second)), drawn());
     lost = marks.lost;
@@ -246,7 +263,7 @@ async function journey(app) {
   await closed().catch(() => {});
   model.close();
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n**${process.env.RUNNER_OS}** ${process.env.ASSET ?? ""}: a mark, a rename, a question\n\n${said.join("\n")}\n`);
-  return lost ? 1 : 0;
+  return lost || (covered && !KNOWN_COVERED.includes(process.env.VERSION_WANTED)) ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

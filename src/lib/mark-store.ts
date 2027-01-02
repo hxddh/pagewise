@@ -394,6 +394,18 @@ export async function loadMarks(path: string, identity?: string, stamp?: string)
   return marks.load(path, async () => sortMarks((await marks.locate(path, identity))?.marks ?? []));
 }
 
+/** See `DocumentStore.park`. */
+export async function parkMarks(path: string, to: string, identity: string): Promise<void> {
+  await marks.park(path, to, identity);
+  historyByPath.delete(path);
+  listeners.notify(path);
+}
+export const adoptMarks = (from: string, path: string) => marks.adopt(from, path);
+export const storedMarks = () => marks.documents();
+
+/** What is drawn until the file is read again is on the content it was opened with, and says so itself. */
+export const followMarkContent = (path: string, identity: string) => marks.follow(path, identity);
+
 /** Write pending changes now (document close, app quit, before stats). */
 export async function flushMarkStore(): Promise<void> {
   await marks.flush();
@@ -652,6 +664,7 @@ export async function noteEvidenceRestored(identity: string, path: string): Prom
 }
 
 async function noteRestored(identity: string): Promise<boolean> {
+  if (await marks.newer()) return false;
   return runtime.withStoreLock(async () => {
     const s = await runtime.store();
     const list = await s.get<unknown>(RESTORED_KEY);

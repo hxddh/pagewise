@@ -18,7 +18,7 @@ interface AnswerNotesProps {
   sentences: Sentences;
   metadata: PageWiseMessageMetadata | undefined;
   /** Asks again, for an answer that did not reach its end. */
-  onRetry?: () => void;
+  onRetry?: (readAll?: boolean) => void;
 }
 
 /** What changes how a finished answer is read, said under it: in the panel's row and in the margin alike (58.0). */

@@ -538,6 +538,11 @@ td > .cite:first-child::before {
   white-space: nowrap;
 }
 
+/* WebKit breaks a line before the raised number, which then began the next one (61.0): a word joiner holds them. */
+.cite-tail::before {
+  content: "\2060";
+}
+
 .cite-pending {
   opacity: 0.6;
 }

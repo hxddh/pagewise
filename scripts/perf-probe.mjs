@@ -1087,7 +1087,7 @@ async function scenarioCitedChat(browser, ctx) {
   return out;
 }
 
-/** The Record opened on `count` findings, one a page, a few seconds after the document (60.0). */
+/** The Record opened on `count` findings, one a page, a few seconds after the document (60.0), and read to its end: it draws what is near the reader (61.0). */
 async function scenarioRecord(browser, ctx, count) {
   const { path, page_count: pages } = ctx.doc;
   const findings = Array.from({ length: count }, (_, i) => {
@@ -1116,7 +1116,15 @@ async function scenarioRecord(browser, ctx, count) {
   await page.waitForTimeout(500);
   await page.evaluate(() => (window.__perf.long.length = 0));
   await tab.click();
-  await page.waitForFunction((n) => document.querySelectorAll(".record-entry").length >= n, count, { timeout: 30_000, polling: 32 });
+  await page.waitForFunction(
+    (n) => {
+      const entries = document.querySelectorAll(".record-entry");
+      entries[entries.length - 1]?.scrollIntoView({ block: "start" });
+      return entries.length >= n;
+    },
+    count,
+    { timeout: 30_000, polling: 32 },
+  );
   await page.waitForTimeout(1000);
   const out = { longestTaskMs: await page.evaluate(() => Math.max(0, ...window.__perf.long)), problems };
   await page.close();

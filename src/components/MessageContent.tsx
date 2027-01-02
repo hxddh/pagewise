@@ -2,7 +2,7 @@ import { shownWords, taskOfMessage, type AskedTask } from "../lib/asked-task";
 import { MarksMade } from "./AnswerNotes";
 import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
-import { isAppNote, isCitationCheckMessage, isMissingCitationCheckMessage, withoutActionReplies, withoutFixLines } from "../lib/run-citation-check";
+import { answerParts, isAppNote, isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
 import { splitQuote } from "../lib/quoted-draft";
 import { QuoteChip } from "./QuoteChip";
@@ -102,7 +102,7 @@ function partsSignature(parts: UIMessage["parts"] | undefined): string {
 
 function messageParts(message: UIMessage): UIMessage["parts"] {
   if (Array.isArray(message.parts) && message.parts.length > 0) {
-    return withoutActionReplies(message.parts) as UIMessage["parts"];
+    return answerParts(message.parts) as UIMessage["parts"];
   }
   const legacy = (message as { content?: unknown }).content;
   if (typeof legacy === "string" && legacy.trim()) {

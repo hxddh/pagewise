@@ -346,8 +346,20 @@ function transform(node: MdNode, source: string): void {
   node.children = transformInlineChildren(node.children, source);
 }
 
+/** Stands for a `|` in a quote while the Markdown is parsed, one character for one, so that offsets stay. */
+const BAR = "\uE07C";
+
+/** `markdown` with no quote of a table's row ending the cell it is cited in (61.0); `remarkCitations` puts the bars back. */
+export const shieldBars = (markdown: string): string => markdown.replace(citationRe(), (marker) => marker.replace(/(?<!\\)\|/g, BAR));
+
+function unshield(node: MdNode): void {
+  if (node.value) node.value = node.value.replaceAll(BAR, "|");
+  node.children?.forEach(unshield);
+}
+
 export function remarkCitations() {
   return (tree: MdNode, file?: { value?: unknown }) => {
-    transform(tree, typeof file?.value === "string" ? file.value : "");
+    unshield(tree);
+    transform(tree, typeof file?.value === "string" ? file.value.replaceAll(BAR, "|") : "");
   };
 }

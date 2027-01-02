@@ -70,10 +70,11 @@ import { OutlineCatalog } from "../../components/OutlineCatalog";
 import { overridesByAnchorPage } from "../../document/knowledge-graph";
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
 import { OverrideChip } from "./OverrideChip";
+import { clearAlong, wordsInRow } from "../../lib/beside-words";
 import { usableOutline } from "../../lib/outline-nav";
 import { sectionMapFor, subscribeSectionMaps } from "../../lib/section-map-store";
 import { pageSpan } from "../../document/section-map";
-import { DocumentSearch } from "../../components/DocumentSearch";
+import { DocumentSearch, type LiveFind } from "../../components/DocumentSearch";
 import { Tabs } from "../../components/ui/Tabs";
 import { cutQuote } from "../../lib/quote-cut";
 import { AskedHighlight, useAskedPassage } from "./useAskedPassage";
@@ -97,6 +98,9 @@ function clampSelectionAnchor(
   };
 }
 
+/** As `.selection-actions` is moved up. */
+const OVER_WORDS = 8;
+
 /**
  * The floating action bar beside a selection, kept inside the panel.
  *
@@ -108,21 +112,28 @@ function SelectionActions({
   x,
   y,
   bottom = y,
+  wide = 0,
   panelRef,
   ...rest
-}: { x: number; y: number; bottom?: number; panelRef: React.RefObject<HTMLElement | null> } & React.ComponentProps<"div">) {
+}: { x: number; y: number; bottom?: number; wide?: number; panelRef: React.RefObject<HTMLElement | null> } & React.ComponentProps<"div">) {
   const barRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!bar) return;
     const { left, top } = clampSelectionAnchor(x, y, panelRef.current);
-    bar.style.left = `${left}px`;
+    const { offsetWidth: w, offsetHeight: h } = bar;
+    const own = { left: x - wide / 2, right: x + wide / 2, top: y, bottom };
+    const over = { left: left - w / 2, right: left + w / 2, top: top - OVER_WORDS - h, bottom: top - OVER_WORDS };
+    // Off the words of the line above, where there is room beside them (61.0).
+    const view = panelRef.current?.getBoundingClientRect();
+    const clear = view && wide > 0 ? clearAlong(over, own, wordsInRow(over.top, over.bottom), view) : over.left;
+    bar.style.left = `${clear + w / 2}px`;
     bar.style.top = `${top}px`;
     // Its passage scrolled out of sight takes the bar with it (53.0); clamped, it stood at the edge for nothing.
     const panel = panelRef.current?.getBoundingClientRect();
     const away = panel && (bottom < panel.top + 40 || y > panel.bottom - 16);
     bar.style.visibility = away ? "hidden" : "";
-  }, [x, y, bottom, panelRef]);
+  }, [x, y, bottom, wide, panelRef]);
   return <div ref={barRef} className="float selection-actions" {...rest} />;
 }
 
@@ -154,6 +165,8 @@ const INDEX_SETTLE_LOCAL_OCR_MS = 100;
 
 interface PreviewPaneProps {
   doc: LoadedDocument;
+  /** A line over the page. */
+  notice?: React.ReactNode;
   page: number;
   onPageChange: (page: number) => void;
   /** Where on its page a reopened document was left. */
@@ -194,6 +207,7 @@ interface PreviewPaneProps {
 
 function PreviewPaneInner({
   doc,
+  notice,
   page,
   onPageChange,
   resume = null,
@@ -245,7 +259,8 @@ function PreviewPaneInner({
   // marked on the page. Forgotten as soon as they navigate away from it — see
   // `useSearchHit`, which is where that rule lives.
   // The words being looked for, lit on every page while the find bar is open (52.0).
-  const [liveQuery, setLiveQuery] = useState<string | null>(null);
+  const [live, setLive] = useState<LiveFind | null>(null);
+  const liveQuery = live?.query ?? null;
   const [searchHit, setSearchHit] = useSearchHit(page, doc.path, liveQuery);
   const citation = useRevealedCitation(page, revealedCitation);
   const [scrollTarget, setScrollTarget] = useState<SubPageScrollTarget | null>(null);
@@ -903,6 +918,8 @@ function PreviewPaneInner({
   const pageTextLen = pageTextLenAsOf(doc.path, indexPage, doc.pages, indexState);
 
   useEffect(() => {
+    // Its words are still being read (61.0): every text PDF started the recognition engine here, a gigabyte kept until quit.
+    if (doc.extracting) return;
     if (pageHasIndexableText(doc.path, indexPage, doc.pages)) return;
     const state = getPageIndexState(doc.path, indexPage);
     if (state?.status === "indexing") return;
@@ -911,7 +928,7 @@ function PreviewPaneInner({
       return;
     }
     indexPageInBackground(doc.path, indexPage);
-  }, [doc.path, doc.kind, indexPage, pageTextLen]);
+  }, [doc.path, doc.kind, doc.extracting, indexPage, pageTextLen]);
 
   const transientRetryRef = useRef(0);
 
@@ -1007,7 +1024,7 @@ function PreviewPaneInner({
       return (
         <>
           {searchHit?.page !== slotPage && liveQuery && (
-            <SearchHighlight path={doc.path} page={slotPage} query={liveQuery} focusIndex={-1} textLayerActive={state?.textLayerActive} />
+            <SearchHighlight path={doc.path} page={slotPage} query={liveQuery} focusIndex={live?.page === slotPage ? live.matchOnPage : -1} textLayerActive={state?.textLayerActive} />
           )}
           {searchHit?.page === slotPage && (
             <SearchHighlight
@@ -1091,6 +1108,7 @@ function PreviewPaneInner({
     [
       doc,
       searchHit,
+      live,
       liveQuery,
       citation,
       regionMode,
@@ -1366,7 +1384,7 @@ function PreviewPaneInner({
       <DocumentSearch
         doc={doc}
         page={page}
-        onLiveQuery={setLiveQuery}
+        onLiveQuery={setLive}
         containerRef={panelRef}
         onJumpToPage={(target, query, matchOnPage) => {
           jumpWithHistory(target);
@@ -1436,6 +1454,7 @@ function PreviewPaneInner({
 
       <div className="preview-main">
         {toolbar}
+        {notice}
         <div
           className="preview-canvas-wrap"
           onClick={viewer.focusPreview}
@@ -1477,6 +1496,7 @@ function PreviewPaneInner({
           x={askSel.x}
           y={askSel.y}
           bottom={askSel.rect.top + askSel.rect.height}
+          wide={askSel.rect.width}
           panelRef={panelRef}
           title={`${t("commands.copyCitation")} · ${modKey()}${shiftKey()}C`}
           aria-keyshortcuts="Meta+Shift+C Control+Shift+C"

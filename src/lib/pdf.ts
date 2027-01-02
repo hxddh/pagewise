@@ -25,6 +25,7 @@ import {
   type DocAnnotation,
 } from "./pdf-annotations";
 import { countEvent, setGauge } from "./perf-counters";
+import { pageContext } from "./webview";
 
 const MAX_CACHE_BYTES = 128 * 1024 * 1024;
 /**
@@ -1174,7 +1175,7 @@ async function paintPage(
     typeof document !== "undefined"
   ) {
     const candidate = document.createElement("canvas");
-    const candidateCtx = candidate.getContext("2d", { alpha: false });
+    const candidateCtx = pageContext(candidate);
     if (candidateCtx) {
       staging = candidate;
       targetCanvas = candidate;
@@ -1190,7 +1191,7 @@ async function paintPage(
     canvas.style.maxHeight = "none";
   }
 
-  const ctx = targetCanvas.getContext("2d", { alpha: false });
+  const ctx = pageContext(targetCanvas);
   if (!ctx) throw new Error("Canvas not supported");
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1234,7 +1235,7 @@ async function paintPage(
       canvas.style.height = `${cssHeight}px`;
       canvas.style.maxWidth = "none";
       canvas.style.maxHeight = "none";
-      const destCtx = canvas.getContext("2d", { alpha: false });
+      const destCtx = pageContext(canvas);
       if (destCtx) {
         destCtx.setTransform(1, 0, 0, 1, 0, 0);
         destCtx.imageSmoothingEnabled = false;
@@ -1277,7 +1278,7 @@ function cacheableRaster(canvas: HTMLCanvasElement, outputScale: number): HTMLCa
   const copy = document.createElement("canvas");
   copy.width = Math.max(1, Math.floor(canvas.width * shrink));
   copy.height = Math.max(1, Math.floor(canvas.height * shrink));
-  const ctx = copy.getContext("2d", { alpha: false });
+  const ctx = pageContext(copy);
   if (!ctx) return null;
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(canvas, 0, 0, copy.width, copy.height);
@@ -1296,7 +1297,7 @@ function applySnapshot(canvas: HTMLCanvasElement, snap: PageRenderSnapshot): voi
   canvas.style.maxWidth = "none";
   canvas.style.maxHeight = "none";
 
-  const ctx = canvas.getContext("2d", { alpha: false });
+  const ctx = pageContext(canvas);
   if (!ctx) throw new Error("Canvas not supported");
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
@@ -1455,7 +1456,7 @@ export async function renderPageArea(
     const output = cappedOutputScale(area.width, area.height, getOutputScale(quality), MAX_AREA_PIXELS);
     canvas.width = Math.max(1, Math.round(area.width * output));
     canvas.height = Math.max(1, Math.round(area.height * output));
-    const ctx = canvas.getContext("2d", { alpha: false });
+    const ctx = pageContext(canvas);
     if (!ctx) return;
     const viewport = page.getViewport({ scale: scale * output });
     const x = canvas.width / area.width;

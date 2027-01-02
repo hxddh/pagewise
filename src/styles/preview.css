@@ -49,6 +49,24 @@
   height: 100%;
 }
 
+/* A question about the reader's own work, over the page and pushing it down: nothing read is covered. */
+.record-notice {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-lg);
+  min-height: 40px;
+  padding: var(--space-xs) 20px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+
+.record-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
 /*
  * Three columns that cannot climb over each other.
  *
@@ -464,6 +482,7 @@
  * the boundary survives on a light page against a light canvas, where a shadow
  * alone disappears.
  */
+.pdf-sheet,
 .pdf-page-slot {
   position: absolute;
   /*
@@ -474,6 +493,10 @@
   left: 50%;
   transform: translateX(-50%);
   background: var(--page-surface);
+}
+
+/* The sheet under a page is the same one: its edge is drawn once. */
+.pdf-page-slot {
   box-shadow: 0 0 0 0.5px var(--border), var(--shadow-md);
 }
 
@@ -1066,7 +1089,7 @@
   height: var(--margin-ask-clearance);
 }
 
-/* Handed down to those alone (58.0): inherited, each change of one styled every word on the pages anew. */
+/* Set on those alone (58.0): inherited, each change of one styled every word on the pages anew. */
 @property --page-shift {
   syntax: "<length>";
   inherits: false;
@@ -1077,13 +1100,6 @@
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
-}
-
-.pdf-scroller,
-.pdf-scroller-column,
-.pdf-scroller-tail {
-  --margin-ask-clearance: inherit;
-  --page-shift: inherit;
 }
 
 .margin-ask-bar:focus-within,

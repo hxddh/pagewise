@@ -215,6 +215,12 @@ describe("the page gives way to the margin's answer (45.0)", () => {
     const wrap = document.createElement("div");
     wrap.className = "preview-canvas-wrap";
     document.body.appendChild(wrap);
+    // On each that uses them (61.0): WebKit does not hear of a change handed down from the wrap.
+    const users = ["pdf-scroller", "pdf-scroller-column", "pdf-scroller-tail"].map((name) => {
+      const el = wrap.appendChild(document.createElement("div"));
+      el.className = name;
+      return el;
+    });
     const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
     const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return (this === wrap ? rect(0, 900) : rect(640, 876)) as DOMRect;
@@ -226,11 +232,12 @@ describe("the page gives way to the margin's answer (45.0)", () => {
         totalPages={9}
         onJump={() => {}}
       />,
-      { container: wrap },
+      { container: wrap.appendChild(document.createElement("div")) },
     );
-    expect(wrap.style.getPropertyValue("--margin-ask-clearance")).toBe("260px");
+    expect(users.map((el) => el.style.getPropertyValue("--margin-ask-clearance"))).toEqual(["260px", "260px", "260px"]);
+    expect(users.map((el) => el.style.getPropertyValue("--page-shift"))).toEqual(["0px", "0px", "0px"]);
     view.unmount();
-    expect(wrap.style.getPropertyValue("--margin-ask-clearance")).toBe("");
+    expect(users.map((el) => el.style.getPropertyValue("--margin-ask-clearance"))).toEqual(["", "", ""]);
     spy.mockRestore();
     wrap.remove();
   });

@@ -76,6 +76,8 @@ describe("counted strings have a singular and a plural (v47 review)", () => {
     ["empty.starterMarks", /passages/],
     ["empty.starterAnnotations", /annotations/],
     ["marks.assistantCleared", /marks/],
+    ["recordNotice.marksCount", /marks/],
+    ["recordNotice.findingsCount", /entries/],
   ];
   for (const [key, plural] of counted) {
     it(key, () => {

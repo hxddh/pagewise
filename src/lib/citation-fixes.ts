@@ -153,7 +153,7 @@ export function fixCitations<P extends { type: string; text?: string; id?: strin
   parts: readonly P[],
   opts: { finished?: boolean } = {},
 ): CitationFixOutcome<P> {
-  const said = withoutActionReplies(parts);
+  const said = answerParts(parts);
   const first = fixCitationsWith(said, opts.finished ?? true, true);
   const kept = first.deleted * 2 > first.answerChars ? fixCitationsWith(said, opts.finished ?? true, false) : first;
   return opts.finished === false ? kept : { ...kept, parts: withoutEchoes(kept.parts) };
@@ -172,13 +172,42 @@ function withoutEchoes<P extends { type: string; text?: string; id?: string }>(p
   });
 }
 
+/** Tools that only find out. */
+const LOOKING = new Set(["read", "search", "look", "outline"]);
+/** As long, words before a look are said on the way to it, whatever they say. */
+const MAX_ASIDE = 200;
+
+/**
+ * An answer without what was said before looking (61.0): "I will read page 2", or that the document has nothing of it,
+ * stood above the answer found there. What quotes the document stays, and so does all of it when no answer came after.
+ */
+function withoutAsides<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): readonly P[] {
+  const ends = (p: P) => p.type === "step-start" || p.type === "steering-message";
+  const aside = (p: P, i: number) => {
+    if (p.type !== "text" || !p.text?.trim() || extractCitations(p.text).some((c) => c.quote)) return false;
+    if (p.text.length > MAX_ASIDE && !hasNotInDocumentMark(p.text) && !READ_ON_RE.test(p.text)) return false;
+    const after = parts.slice(i + 1);
+    const end = after.findIndex(ends);
+    const tools = after.slice(0, end < 0 ? undefined : end).filter((x) => isToolUIPart(x as never));
+    if (tools.length === 0 || !tools.every((x) => LOOKING.has(getToolName(x as never)))) return false;
+    // Up to the reader's next words, which have an answer of their own.
+    const next = after.findIndex((x) => x.type === "steering-message" && !isAppNote(x.id ?? ""));
+    const rest = after.slice(0, next < 0 ? undefined : next);
+    return rest.slice(rest.map((x) => isToolUIPart(x as never)).lastIndexOf(true) + 1).some((x) => x.type === "text" && x.text?.trim());
+  };
+  return parts.some(aside) ? parts.filter((p, i) => !aside(p, i)) : parts;
+}
+
+/** The parts of an answer that are the answer. */
+export const answerParts = <P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): readonly P[] => withoutAsides(withoutActionReplies(parts));
+
 const sentencesOf = (text: string) => text.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);
 
 /**
  * What a model says to the app's question whether something was to be done (60.0): "—", or the answer over again. It is
  * shown only where something was then done, and not when it says what the answer said.
  */
-export function withoutActionReplies<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): readonly P[] {
+function withoutActionReplies<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): readonly P[] {
   const asked = (p: P) => p.type === "steering-message" && Boolean(p.id?.startsWith(ACTION_CHECK_ID));
   if (!parts.some(asked)) return parts;
   let asking = false;
@@ -271,6 +300,12 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
       // What it wrote once it had read the pages stands for "not in the document", quoted or
       // not — unless it only says what it will read next.
       (unread && reply.text.length > 0 && !READ_ON_RE.test(reply.text));
+    // Asked to read on by an answer that had quoted some of it: that stays, unless it is said again (61.0).
+    const had = unread ? answerIdx.flatMap((i) => extractCitations(parts[i]!.text!)).filter((c) => c.quote) : [];
+    if (replaces && had.length > 0 && !had.some((c) => reply.text.includes(c.raw))) {
+      const held = parts.map((p, i) => (answerIdx.includes(i) ? { ...p, text: [...p.text!.matchAll(notInDocumentRe())].reduce((s, [mark]) => replaceSentence(s, mark, ""), p.text!) } : p));
+      return { parts: held.filter((_, i) => !reply.before.includes(i)), applied: 1, corrected: 0, removed: 0, rewritten: true, deleted: 0, answerChars };
+    }
     if (replaces) return { parts: without([...answerIdx, ...reply.before]), applied: 1, corrected: 0, removed: 0, rewritten: true, deleted: 0, answerChars };
     // A rewrite that still quotes nothing, and retracts nothing, is the same answer a second
     // time (45.0: the reader saw both, one under the other). Keep the one they read first.
@@ -441,7 +476,7 @@ interface SentenceEdit {
 const LIST_PREFIX_RE = /^([ \t]*(?:[-*•]|\d+[.)])[ \t]+)/;
 
 /** Set phrases of every document, which say nothing of what a sentence is about. */
-const NO_SUBJECT_RE =
+export const NO_SUBJECT_RE =
   /本?(?:合同|协议|文件|文档)|[甲乙丙]方|应当|可以|不得|必须|以及|或者|之日|其中|根据|按照|[零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]+|\b(?:the|and|for|with|that|this|from|are|was|were|has|have|had|not|but|its|which|shall|must|may|will|can|any|all|such|there|contract|agreement|document|page|section|states?|says?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:twen|thir|for|fif|six|seven|eigh|nine)t(?:y|een)|hundred|thousand)\b/gi;
 const TAGS_RE = /<\/?[a-z][a-z0-9]*\s*\/?>/gi;
 
@@ -457,12 +492,6 @@ function subjects(text: string): Set<string> {
   return out;
 }
 const meet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((x) => b.has(x));
-/** Whether a quote can be about what a sentence says (59.0): two things in common, or all there are; across scripts, a guess is not made. */
-export function sameSubject(sentence: string, quote: string): boolean {
-  if (HAN.test(sentence) !== HAN.test(quote)) return true;
-  const [a, b] = [subjects(sentence), subjects(quote)];
-  return [...a].filter((x) => b.has(x)).length >= Math.max(1, Math.min(2, a.size, b.size));
-}
 const unmarked = (text: string) => text.replace(citationRe(), " ").replace(TAGS_RE, " ");
 const HAN = /\p{Script=Han}/u;
 const FIGURE = /[\d零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]/;
