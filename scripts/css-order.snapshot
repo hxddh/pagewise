@@ -126,6 +126,7 @@ td > .cite:first-child::before
 .citation-tally[data-quiet]:not(:focus-within)
 .message-usage
 .message-usage-note
+.message-usage .ui-btn
 .anchored-menu-note
 .answer-sources-note .tool-fold-wrap, .answer-sources-note .pages-read-trail
 .answer-sources-note .tool-fold-wrap + .pages-read-trail, .answer-sources-note .tool-chip + .pages-read-trail
