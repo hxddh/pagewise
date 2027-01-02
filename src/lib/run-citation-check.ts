@@ -8,9 +8,11 @@ import {
 import { checkCitation, comparedText, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { applyCitationMoves } from "./answer-markdown";
-import { quoteLines, sameSubject, type CitationMove } from "./citation-fixes";
+import { quoteLines, type CitationMove } from "./citation-fixes";
+import { docCache } from "./doc-cache";
 import { excerptAround } from "./passage-excerpt";
 import { quotedData } from "./prompt-fence";
+import { bearsOut } from "./quote-support";
 import { foldTerm, tokenize } from "./ranked-search";
 import type { Compared } from "./second-reading-prompt";
 import { claimedWords } from "./trust-text";
@@ -207,13 +209,15 @@ export function missingCitationsMessage(sentences: readonly string[]): string {
 }
 
 /**
- * The lines that answer such a note, each with only the quotes that bear its sentence out (59.0): on their page, about
- * the same thing, and against nothing it says, with no figure of its own they leave open. Checked by the rules alone.
+ * The lines that answer such a note, each with only the quotes that bear its sentence out (59.0): on their page, saying
+ * what it says (`quote-support.ts`), and against nothing in it, with no figure of its own they leave open. None, and the
+ * sentence stays without. Checked by the rules alone.
  */
 export async function quotesThatHold(path: string, totalPages: number, sentences: readonly string[], reply: string): Promise<CitationMove[] | null> {
   const lines = quoteLines(reply, sentences);
   if (!lines) return null;
   const { citationMoves } = await import("./citation-moves");
+  const pageText = (pages: readonly number[]) => docCache.getPages(path).filter((p) => pages.includes(p.page)).map((p) => p.text).join("\n");
   return Promise.all(lines.map(async ({ line, n, marks }) => {
     const claim = sentences[n - 1]!.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "");
     const written = `${claim} ${marks}`;
@@ -221,7 +225,7 @@ export async function quotesThatHold(path: string, totalPages: number, sentences
     const held = await Promise.all(extractCitations(said).map(async (c) => {
       if (!c.quote || quoteTooLong(c.quote)) return [];
       const read = withClaim(await checkCitation(path, totalPages, c), claim, c.quote, path, coCitationsBefore(said, c.index));
-      const bears = read?.status === "located" && !read.unsettled?.length && sameSubject(claim, `${c.quote} ${read.passage ?? ""}`);
+      const bears = read?.status === "located" && !read.unsettled?.length && bearsOut(claim, c.quote, pageText(c.pages));
       return bears ? [c.raw] : [];
     }));
     return { raw: line, fixed: held.flat().length > 0 ? `${n} → ${held.flat().join(" ")}` : "", page: 0 };

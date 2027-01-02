@@ -4,11 +4,12 @@ const PAGES = vi.hoisted(() => [
   "The service fee is 5% of the contract price. The fee is due on delivery.",
   "Notice of termination is thirty days and must be in writing.",
   "The Buyer is a company registered in Paris.",
+  "## 3 Design of Sieve-A\n\nThe sampling rate starts at one in 64. If the observed hit ratio has fallen by more than one point, the rate is doubled.",
 ]);
 vi.mock("./doc-cache", async (orig) => {
   const actual = await orig<typeof import("./doc-cache")>();
   const pages = PAGES.map((text, i) => ({ page: i + 1, text, source: "text" }));
-  const doc = { kind: "pdf", totalPages: 3, path: "/d.pdf", pages };
+  const doc = { kind: "pdf", totalPages: 4, path: "/d.pdf", pages };
   return { docCache: Object.assign(Object.create(actual.docCache), { get: () => doc, getPages: () => pages }) };
 });
 vi.mock("./citation-check", async (orig) => {
@@ -67,6 +68,16 @@ describe("quotes for an answer that has none (59.0)", () => {
     const { texts } = await answered(ANSWER.replace("5%", "7%"), reply);
     // 7% against 5% as well: none is put in, and no line is left behind.
     expect(texts).toEqual([ANSWER.replace("5%", "7%")]);
+  });
+
+  it("takes no heading for what is said under it, and the sentence that says it (61.0)", async () => {
+    const said = "If the observed hit ratio falls by more than one point, the Sieve-A design doubles the sampling rate. Section three gives the design of Sieve-A.";
+    const heading = '〔p4 "3 Design of Sieve-A"〕';
+    expect((await answered(said, `1 → ${heading}\n2 → ${heading}`)).texts).toEqual([said]);
+    const quote = '〔p4 "If the observed hit ratio has fallen by more than one point, the rate is doubled"〕';
+    expect((await answered(said, `1 → ${heading} ${quote}\n2 →`)).texts).toEqual([said.replace("rate.", `rate ${quote}.`)]);
+    // What stands beside it says it, and the quoted words do not.
+    expect((await answered(said, '1 → 〔p4 "The sampling rate starts at one in 64"〕\n2 →')).texts).toEqual([said]);
   });
 
   it("puts a right quote's page right first, and takes the sentence written before it", async () => {

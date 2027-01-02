@@ -441,7 +441,7 @@ interface SentenceEdit {
 const LIST_PREFIX_RE = /^([ \t]*(?:[-*•]|\d+[.)])[ \t]+)/;
 
 /** Set phrases of every document, which say nothing of what a sentence is about. */
-const NO_SUBJECT_RE =
+export const NO_SUBJECT_RE =
   /本?(?:合同|协议|文件|文档)|[甲乙丙]方|应当|可以|不得|必须|以及|或者|之日|其中|根据|按照|[零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]+|\b(?:the|and|for|with|that|this|from|are|was|were|has|have|had|not|but|its|which|shall|must|may|will|can|any|all|such|there|contract|agreement|document|page|section|states?|says?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:twen|thir|for|fif|six|seven|eigh|nine)t(?:y|een)|hundred|thousand)\b/gi;
 const TAGS_RE = /<\/?[a-z][a-z0-9]*\s*\/?>/gi;
 
@@ -457,12 +457,6 @@ function subjects(text: string): Set<string> {
   return out;
 }
 const meet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((x) => b.has(x));
-/** Whether a quote can be about what a sentence says (59.0): two things in common, or all there are; across scripts, a guess is not made. */
-export function sameSubject(sentence: string, quote: string): boolean {
-  if (HAN.test(sentence) !== HAN.test(quote)) return true;
-  const [a, b] = [subjects(sentence), subjects(quote)];
-  return [...a].filter((x) => b.has(x)).length >= Math.max(1, Math.min(2, a.size, b.size));
-}
 const unmarked = (text: string) => text.replace(citationRe(), " ").replace(TAGS_RE, " ");
 const HAN = /\p{Script=Han}/u;
 const FIGURE = /[\d零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]/;
