@@ -68,7 +68,8 @@ describe("the record panel", () => {
     expect(count()).toBe(24);
     act(() => see([{ isIntersecting: true, rootBounds: { bottom: 10 } }]));
     expect(count()).toBe(58);
-    act(() => see([{ isIntersecting: true, rootBounds: { bottom: 1000 } }]));
+    // Two at once, as a busy machine brings them: the last is how it is now (62.0).
+    act(() => see([{ isIntersecting: false, rootBounds: null }, { isIntersecting: true, rootBounds: { bottom: 1000 } }]));
     expect(count(), "and nothing stands for rows that are there").toBe(90);
     expect(container.querySelector(".record-list > [aria-hidden]")).toBeNull();
     vi.unstubAllGlobals();
