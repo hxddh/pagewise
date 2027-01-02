@@ -51,6 +51,8 @@ async function open(d: Doc, meanwhile: () => void = () => {}, leave?: () => Prom
   meanwhile();
   const another = await settleRecord(d, leave);
   const [chat] = await stores;
+  // What was not saved yet was given back at once, and is parked since: read again, as the workbench does.
+  if (another) await Promise.all([loadMarks(d.path, d.identity, "s"), loadFindings(d.path, d.identity, "s")]);
   recordOpened(d);
   return { another, chat: chat.map((m) => m.id) };
 }
@@ -117,6 +119,29 @@ describe("another document saved under the same name", () => {
     await restart();
     expect((await open(second)).chat).toEqual(["q2"]);
     expect(getMarks("/a.pdf").map((m) => m.text)).toEqual(["drawn at once"]);
+  });
+
+  it.each(["has words of its own", "has nothing"])("is back whole when its file is back while the app is open, and the other %s", async (other) => {
+    await keptOfFirst();
+    files.set("/a.pdf", identity(2));
+    const second = doc("/a.pdf", text2);
+    await open(second);
+    if (other === "has words of its own") {
+      await saveChat("/a.pdf", [said("q2")], identity(2));
+      mark("/a.pdf", "of the second");
+      setDraft("/a.pdf", "ask", "unsent of the second");
+      await recordKept("/a.pdf");
+    }
+    await flush();
+    files.set("/a.pdf", identity(1));
+    expect((await open(doc("/a.pdf", text1))).chat).toEqual(["q1", "a1"]);
+    expect(everything("/a.pdf")).toEqual(ALL);
+    if (other === "has nothing") return;
+    // Its text is remembered a moment after it is open.
+    await vi.waitFor(() => expect(disk.peek<{ docs: { path: string; identity: string }[] }>("document-texts.json")!.docs).toContainEqual(expect.objectContaining({ path: "/a.pdf", identity: identity(1) })));
+    files.set("/a.pdf", identity(2));
+    expect((await open(second)).chat).toEqual(["q2"]);
+    expect(everything("/a.pdf")).toEqual({ marks: 1, claims: [], bodies: [], ask: "unsent of the second" });
   });
 
   it("keeps them when the reader says so, with what was added since", async () => {

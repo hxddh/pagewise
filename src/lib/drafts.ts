@@ -109,7 +109,9 @@ export async function loadDrafts(path: string, identity?: string): Promise<void>
   }
   // Renamed back to a name it had before in this session: what it has is under the other one (59.0).
   const back = moved.delete(path);
-  if (read.has(path) && !back) return;
+  // Other content, and no words here: those of this content may be under another name (61.0).
+  const other = before !== undefined && identity !== undefined && before !== identity && Object.keys(texts.get(path) ?? {}).length === 0;
+  if (read.has(path) && !back && !other) return;
   // A renamed one may have words of this session not written yet.
   if (dirty.size > 0) await flushDrafts();
   try {
@@ -209,7 +211,10 @@ export async function moveDrafts(from: string, to: string, identity?: string): P
     // As they are in memory, where they are: on hold, the last words were not written.
     const live = read.has(from) ? texts.get(from) : undefined;
     const found = live && Object.keys(live).length > 0 ? { text: live } : docs.get(from);
-    if (!found) return;
+    if (!found) {
+      read.delete(from);
+      return;
+    }
     const mine = texts.get(to) ?? docs.get(to)?.text;
     texts.set(to, mine ?? {});
     take(to, found.text);
@@ -226,7 +231,7 @@ export async function moveDrafts(from: string, to: string, identity?: string): P
       throw err;
     }
     // One whose record is on hold has words typed in the other document only.
-    if (read.has(from)) texts.delete(from);
+    if (read.delete(from)) texts.delete(from);
   });
   notify();
 }
