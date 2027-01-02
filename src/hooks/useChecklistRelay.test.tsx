@@ -19,6 +19,7 @@ const {
   endChecklistTask,
   launchPrompt,
   MAX_RELAY_LEGS,
+  relayLegs,
   relayNext,
   setChecklistRelay,
   startChecklistTask,
@@ -104,6 +105,16 @@ describe("useChecklistRelay (47.0)", () => {
     expect([progress.total, progress.open, checklistTask(PATH)!.relay]).toEqual([60, 0, undefined]);
     // Run again when all of it is in the record, it is checked again, all of it.
     expect(given(launchPrompt(startChecklistTask(PATH, long, "en"), store.findings))).toHaveLength(60);
+  });
+
+  it("has parts enough for items with much text, of which one takes few (61.0)", () => {
+    const text = Array.from({ length: 24 }, (_, i) => `- Item ${i + 1}: ${"what it asks ".repeat(150)}`).join("\n");
+    const wordy = parseCustomPlaybook(text, "Wordy")!;
+    const given = (prompt: string) => [...prompt.matchAll(/^\d+\. \[[^\]]*\] (Item \d+):/gm)].map((m) => m[1]!);
+    const first = given(launchPrompt(startChecklistTask(PATH, wordy, "en"), []));
+    expect(wordy.items).toHaveLength(24);
+    expect(first.length).toBeLessThan(8);
+    expect(relayLegs(checklistTask(PATH)!)).toBe(MAX_RELAY_LEGS + Math.ceil(24 / first.length) - 1);
   });
 
   it("takes items that begin alike for two (61.0)", () => {

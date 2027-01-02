@@ -59,15 +59,25 @@ const PART_ITEMS = 24;
 const PART_CHARS = 12_000;
 
 /** The parts a task may take: one more for each further part its items fill. */
-export const relayLegs = (task: ChecklistTask): number => MAX_RELAY_LEGS + Math.ceil(task.playbook.items.length / PART_ITEMS) - 1;
+export const relayLegs = (task: ChecklistTask): number => {
+  let parts = 0;
+  for (let rest: readonly PlaybookItem[] = task.playbook.items; rest.length > 0; parts += 1) {
+    const part = new Set(fitting(rest, task.locale));
+    rest = rest.filter((item) => !part.has(item));
+  }
+  return MAX_RELAY_LEGS + Math.max(parts, 1) - 1;
+};
+
+/** What one part has room for, of `items` in their order; the first always. */
+function fitting(items: readonly PlaybookItem[], locale: string): PlaybookItem[] {
+  let chars = 0;
+  return items.slice(0, PART_ITEMS).filter((item, i) => (chars += itemLine(item, locale).length) <= PART_CHARS || i === 0);
+}
 
 /** The next of the open items: those no part was given yet before those one left open. */
 function nextPart(task: ChecklistTask, open: readonly PlaybookItem[]): PlaybookItem[] {
   const given = (item: PlaybookItem) => task.runs.some((r) => r.prompt?.includes(itemLine(item, task.locale)));
-  let chars = 0;
-  return [...open.filter((i) => !given(i)), ...open.filter(given)]
-    .slice(0, PART_ITEMS)
-    .filter((item, i) => (chars += itemLine(item, task.locale).length) <= PART_CHARS || i === 0);
+  return fitting([...open.filter((i) => !given(i)), ...open.filter(given)], task.locale);
 }
 
 /**

@@ -20,6 +20,8 @@ export interface KeptText extends TextSample {
   at: number;
   /** The record is on its way from this path: a move cut short is finished when that is next opened. */
   from?: string;
+  /** Of that move, the stores not moved yet, where the others were: those have the other document's own since. */
+  left?: readonly string[];
   /** Another document took its name, and the reader has not said yet whether it is a version of it. */
   asked?: true;
   /** Contents of documents the reader said this is not the record of. */

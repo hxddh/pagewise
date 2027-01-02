@@ -50,14 +50,19 @@ export async function followContent(path: string, known?: string): Promise<strin
 const nameOf = (path: string) => (unparked(path) ?? path).split(/[/\\]/).pop() ?? path;
 type Opened = Pick<LoadedDocument, "path" | "identity" | "totalPages" | "title" | "pages">;
 
+const STORES = { chat: parkChat, marks: parkMarks, findings: parkFindings, drafts: moveDrafts, checklist: moveChecklistTask };
+
 /**
  * Move everything kept under `from` to `to`, where nobody reads it. Each store in one write, and one that cannot be
- * written keeps no other back; done again, it does the rest.
+ * written keeps no other back. Returns those not moved, which alone are to be tried again: under the old name the others
+ * have by then what is the next document's.
  */
-async function park(from: string, to: string, identity: string): Promise<void> {
-  let failed: unknown;
-  for (const move of [parkChat, parkMarks, parkFindings, moveDrafts, moveChecklistTask]) await move(from, to, identity).catch((err: unknown) => (failed = err ?? new Error("not moved")));
-  if (failed) throw failed;
+async function park(from: string, to: string, identity: string, stores: readonly string[] = Object.keys(STORES)): Promise<string[]> {
+  const left: string[] = [];
+  for (const [name, move] of Object.entries(STORES)) {
+    if (stores.includes(name)) await move(from, to, identity).catch(() => left.push(name));
+  }
+  return left;
 }
 
 /** The same the other way: with what the open document has, once it is read. False while some of it is not on disk. */
@@ -102,10 +107,14 @@ export function checkRecord(path: string, identity: string): () => void {
         // It has something of its own: the move was done, and only that it was not noted.
         if (!texts.some((t) => t.path === path)) {
           notParked.add(path);
-          await park(path, text.path, text.identity);
+          const left = await park(path, text.path, text.identity, text.left);
+          if (left.length > 0) {
+            await putTexts([text.path], [{ ...text, left }]);
+            continue;
+          }
           notParked.delete(path);
         }
-        const { from: _from, ...rest } = text;
+        const { from: _from, left: _left, ...rest } = text;
         await putTexts([text.path], [rest]);
       }
       const kept = texts.find((t) => t.path === path);
@@ -139,11 +148,14 @@ export async function settleRecord(doc: Opened, leave: () => Promise<void> = asy
     await leave();
     const to = parkedName(doc.path, before.identity);
     await putTexts([doc.path, to], [{ ...before, path: to, from: doc.path, asked: true }]);
-    const moving = () => park(doc.path, to, before.identity);
-    try {
-      await moving().catch(() => new Promise((resolve) => setTimeout(resolve, AGAIN_MS)).then(moving));
-    } catch {
+    let left = await park(doc.path, to, before.identity);
+    if (left.length > 0) {
+      await new Promise((resolve) => setTimeout(resolve, AGAIN_MS));
+      left = await park(doc.path, to, before.identity, left);
+    }
+    if (left.length > 0) {
       // What was moved is asked about; the rest is as it was before 61.0, and is moved at the next opening.
+      await putTexts([to], [{ ...before, path: to, from: doc.path, asked: true, left }]);
       return true;
     }
     notParked.delete(doc.path);

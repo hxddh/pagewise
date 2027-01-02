@@ -9,7 +9,7 @@
  * had passed every check. So this drives the built app through WebKitWebDriver with a local stand-in for a
  * model, and looks at the screen itself — WebDriver's own screenshots are painted another way.
  *
- * Needs `webkit2gtk-driver`, `xvfb` and `imagemagick`.
+ * Needs `webkitgtk-webdriver` (`webkit2gtk-driver` before Ubuntu 26.04), `xvfb` and `imagemagick`.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";

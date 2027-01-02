@@ -190,15 +190,23 @@ describe("a record that is parked with trouble", () => {
     expect(draftOf("/a.pdf", "ask")).toBeUndefined();
     expect(await replacedRecord("/a.pdf")).toMatchObject({ marks: 1, findings: 0, questions: 1 });
     mark("/a.pdf", "of the second");
+    setDraft("/a.pdf", "ask", "typed in the second");
+    await saveChat("/a.pdf", [said("q2")], identity(2));
+    await flush();
     // Opened again while it still cannot be written.
     __resetDocumentRecordForTests();
     await open(second);
     await recordKept("/a.pdf");
     disk.write = write;
     await restart();
-    await open(second);
-    expect(getFindings("/a.pdf")).toEqual([]);
-    expect(await replacedRecord("/a.pdf")).toMatchObject({ findings: 1, questions: 1 });
+    // What the second has of its own since stays its own, and takes the place of nothing.
+    expect((await open(second)).chat).toEqual(["q2"]);
+    expect(everything("/a.pdf")).toEqual({ marks: 1, claims: [], bodies: [], ask: "typed in the second" });
+    expect(await replacedRecord("/a.pdf")).toMatchObject({ marks: 1, findings: 1, questions: 1 });
+    await restart();
+    files.set("/old.pdf", identity(1));
+    expect((await open(doc("/old.pdf", text1))).chat).toEqual(["q1", "a1"]);
+    expect(everything("/old.pdf")).toEqual(ALL);
   });
 
   it("takes what was added while it could not be read, and does not wait for itself", async () => {
