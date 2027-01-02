@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { memo, startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
@@ -134,6 +134,20 @@ function prefersReducedMotion(): boolean {
  * Lightweight zero-dependency arrival/exit list transition replacing `motion/react`
  * (`-142.8 KB` minified JS) while honouring `prefers-reduced-motion` identically (30.0).
  */
+/** More rows than a tall window shows. */
+const FIRST_ROWS = 24;
+
+/** How many rows to draw: a screenful with the panel, and the rest in slices once it is on screen (61.0: 500 stopped the app for 0.3 s). */
+function useDrawnRows(count: number): number {
+  const [all, setAll] = useState(count <= FIRST_ROWS);
+  useEffect(() => {
+    if (all) return;
+    const frame = requestAnimationFrame(() => startTransition(() => setAll(true)));
+    return () => cancelAnimationFrame(frame);
+  }, [all]);
+  return all ? count : FIRST_ROWS;
+}
+
 function AnimatedList<T>({
   items,
   keyOf,
@@ -144,6 +158,7 @@ function AnimatedList<T>({
   renderItem: (item: T, style: CSSProperties | undefined) => ReactNode;
 }) {
   const reduced = prefersReducedMotion();
+  const drawn = useDrawnRows(items.length);
   // What the list showed last, what has finished arriving, and what is leaving —
   // state adjusted while rendering when `items` changes (47.0), where refs written
   // during render kept the React Compiler off the whole panel.
@@ -197,10 +212,10 @@ function AnimatedList<T>({
   }, [reduced, items, keyOf, settled, exiting]);
 
   if (reduced) {
-    return <>{items.map((item) => renderItem(item, undefined))}</>;
+    return <>{items.slice(0, drawn).map((item) => renderItem(item, undefined))}</>;
   }
 
-  const combined: Array<{ item: T; phase: "steady" | "enter" | "exit" }> = items.map((item) => ({
+  const combined: Array<{ item: T; phase: "steady" | "enter" | "exit" }> = items.slice(0, drawn).map((item) => ({
     item,
     phase: settled.has(keyOf(item)) ? "steady" : "enter",
   }));
@@ -584,6 +599,7 @@ function RecordMatrixTable({
   onRevealFinding?: (id: string, page: number) => void;
 }) {
   const { t } = useI18n();
+  const drawn = useDrawnRows(rows.length);
   return (
     <div className="record-matrix-wrap">
       <table className="record-matrix-table">
@@ -595,7 +611,7 @@ function RecordMatrixTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((finding, i) => (
+          {rows.slice(0, drawn).map((finding, i) => (
             <RecordMatrixRow
               key={finding.id}
               path={path}

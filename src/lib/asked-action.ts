@@ -45,7 +45,7 @@ function refuses(clause: string, name: string): boolean {
 }
 
 /** A question, which may be about marks and records, and not a request put as one: "can you…", "what about…", 能不能. */
-const QUESTION = /^(?:and |so |but )?(?:what|which|who|whose|when|where|why|how|does|do|did|is|are|was|were|has|have)\b(?! about\b| don['’]t you\b)|^(?!.*(?:请|帮|把|给我|麻烦|能不能|能否|可不可以|可以.*吗|标出|标注|标一|导出|收藏)).*(?:什么|多少|哪|谁|为何|怎么|怎样|如何|是否|是不是|有没有|多久|几[个条年月天次]|吗$)/i;
+const QUESTION = /^(?:and |so |but )?(?:what|which|who|whose|when|where|why|how|does|do|did|is|are|was|were|has|have)\b(?! about\b| don['’]t you\b)|^(?!.*(?:请|帮|把|给我|麻烦|能不能|能否|可不可以|可以.*吗|标出|标注|标一|导出|收藏)).*(?:什么|多少|哪|谁|为何|怎么|怎样|如何|是否|是不是|有没有|多久|几[个条年月天次]|吗$)|^(?:哪|有没有|是否|为什么|什么)(?!.*(?:请|帮|把|给我|麻烦|标出)).*[过了的]$|[注亮存录出藏][过了](?:什么|哪|多少|几|吗|没)/i;
 
 /** What `words` name to be done, which of it they ask for outright, and which they say not to do. */
 function readWords(words: string, again: boolean): Record<"named" | "asked" | "refused", Set<Named>> {

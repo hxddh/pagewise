@@ -57,6 +57,14 @@ const view = (currentPage = 1) =>
  * the reader cannot audit is worse than none.
  */
 describe("the record panel", () => {
+  it("draws a screenful of a long record first, and the rest after it (61.0)", async () => {
+    for (let i = 1; i <= 60; i++) addFinding(PATH, { pages: [i], claim: `Claim number ${i} of sixty.`, stamp: "s" });
+    const { container } = view();
+    const count = () => container.querySelectorAll(".record-entry").length;
+    expect(count()).toBe(24);
+    await vi.waitFor(() => expect(count()).toBe(60));
+  });
+
   it("shows a claim with the pages it came from, as controls", () => {
     addFinding(PATH, { pages: [4, 2], claim: "The trial ran eight weeks.", stamp: "s" });
     const { container } = view();

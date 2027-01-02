@@ -829,6 +829,9 @@ td > .cite:first-child::before {
   padding: var(--space-lg);
   border-radius: var(--radius);
   transition: background var(--transition-fast);
+  /* One off screen is not laid out or painted (61.0), as a turn is not. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
 
   &:is(:hover, :focus-within) {
     background: var(--bg-hover);

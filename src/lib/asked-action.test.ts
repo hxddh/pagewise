@@ -294,6 +294,7 @@ describe("words that may ask for something", () => {
   it.each(["Who may terminate?", "Which note explains the revenue?", "Which clause takes away my rights?", "软件可以下载几次？", "收藏品归谁所有？"])("asks for nothing: %s", (words) => expect(mayAskFor(words)).toEqual([]));
   it.each(["Which records must be kept?", "How is the contract price marked up?", "What does it say about removing the marks?", "甲方要保存哪些记录？", "合同什么情况下可以取消？", "标记物的半衰期是多少？"])("is not sure to be a request: %s", (words) =>
     expect(stillAsked([], words)).toEqual([]));
+  it.each(["哪些条款标注过？", "这里标注了什么？", "记录过吗？"])("asks about what was done: %s", (words) => expect(stillAsked([], words)).toEqual([]));
   it.each(["Can you highlight the fee?", "What about highlighting the fee?", "能不能把风险标出来？", "标出哪些条款对我方不利"])("is one, put as a question: %s", (words) => expect(stillAsked([], words)).toEqual(["mark"]));
 
   it.each(["Do that again for section 5", "Same for clause 10", "第十条也照这样做", "第5节也同样处理"])("once something was done, %s", (words) => {
