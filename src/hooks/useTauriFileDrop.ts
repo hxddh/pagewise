@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 /**
  * The documents of a drop, after Rust has granted them (21.0). The webview's
@@ -13,6 +12,9 @@ export const DROPPED_EVENT = "pagewise://dropped";
  * (24.0). Before, such a drop did nothing at all.
  */
 export const DROP_REFUSED_EVENT = "pagewise://drop-refused";
+
+/** Not in the start-up bundle (62.0): nothing is dragged in before the first paint. */
+const webview = () => import("@tauri-apps/api/webview");
 
 export function useTauriFileDrop(
   onDrop: (paths: string[]) => void,
@@ -31,8 +33,8 @@ export function useTauriFileDrop(
     let unlistenDropped: (() => void) | undefined;
     let unlistenRefused: (() => void) | undefined;
 
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
+    webview()
+      .then(({ getCurrentWebview }) => getCurrentWebview().onDragDropEvent((event) => {
         const payload = event.payload;
         if (payload.type === "enter") {
           setIsDragging(true);
@@ -41,7 +43,7 @@ export function useTauriFileDrop(
         } else if (payload.type === "drop") {
           setIsDragging(false);
         }
-      })
+      }))
       .then((fn) => {
         // If cleanup already ran before the listener resolved, unlisten now —
         // otherwise the listener would leak forever.

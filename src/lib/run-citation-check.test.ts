@@ -11,7 +11,7 @@ const pages: Record<number, TextItemRect[]> = {
 };
 vi.mock("./pdf", () => ({ pageTextItems: async (_p: string, page: number) => pages[page] ?? [] }));
 vi.mock("./ocr/ocr-service", () => ({ ocrEnabled: () => false, ocrPage: async () => null }));
-vi.mock("./doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", totalPages: 5 }) } }));
+vi.mock("./doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", totalPages: 5 }), getPages: () => [] } }));
 
 import { citationCheckMessage, citationProblems, fixCitations, withoutFixLines } from "./run-citation-check";
 

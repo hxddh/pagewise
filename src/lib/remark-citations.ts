@@ -350,7 +350,7 @@ function transform(node: MdNode, source: string): void {
 const BAR = "\uE07C";
 
 /** `markdown` with no quote of a table's row ending the cell it is cited in (61.0); `remarkCitations` puts the bars back. */
-export const shieldBars = (markdown: string): string => markdown.replace(citationRe(), (marker) => marker.replace(/(?<!\\)\|/g, BAR));
+export const shieldBars = (markdown: string): string => markdown.replace(citationRe(), (marker) => marker.replace(/(\\[\\|])|\|/g, (_, escaped?: string) => escaped ?? BAR));
 
 function unshield(node: MdNode): void {
   if (node.value) node.value = node.value.replaceAll(BAR, "|");

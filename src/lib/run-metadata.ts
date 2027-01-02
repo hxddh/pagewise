@@ -81,6 +81,18 @@ export function noteClosestPassage(passage: ClosestPassage | null): void {
   runClosest = passage;
 }
 
+/** What going on to the pages left would take, under an answer that had not read them (62.0). */
+let runReadOn: PageWiseMessageMetadata["readOn"] | null = null;
+export function noteReadOn(readOn: typeof runReadOn): void {
+  runReadOn = readOn;
+}
+
+/** The assistant model's own calls beside the steps (62.0: the pages read before the first): the answer's cost has them. */
+let side = { input: 0, output: 0 };
+export function noteSideUsage(usage: { inputTokens?: number; outputTokens?: number } | undefined): void {
+  side = { input: side.input + (usage?.inputTokens ?? 0), output: side.output + (usage?.outputTokens ?? 0) };
+}
+
 /** One more note about this run (a failed step, a fallback taken), kept with the others. Local only. */
 export function appendRunWarning(line: string): void {
   if (line && !runNotes.includes(line)) runNotes = [...runNotes, line];
@@ -167,6 +179,7 @@ export function createUsageMetadataTracker(model: string): {
       finishedSteps = 0;
       runNotes = [];
       runOpeningPages = [];
+      side = { input: 0, output: 0 };
       runUsage.reset();
       resetIndexUsageTracker();
     },
@@ -225,8 +238,8 @@ export function createUsageMetadataTracker(model: string): {
       if (part.type === "finish") {
         const usage = part.totalUsage;
         const index = getIndexUsageSnapshot();
-        const agentIn = usage?.inputTokens ?? 0;
-        const agentOut = usage?.outputTokens ?? 0;
+        const agentIn = (usage?.inputTokens ?? 0) + side.input;
+        const agentOut = (usage?.outputTokens ?? 0) + side.output;
         const lastStep = stepUsage[stepUsage.length - 1];
         const own = answer.finish({ totalUsage: usage, finishReason: part.finishReason });
         const providerMetadata =
@@ -239,7 +252,7 @@ export function createUsageMetadataTracker(model: string): {
           inputTokens: agentIn + index.inputTokens,
           outputTokens: agentOut + index.outputTokens,
           totalTokens:
-            (usage?.totalTokens ?? agentIn + agentOut) + index.inputTokens + index.outputTokens,
+            (usage?.totalTokens !== undefined ? usage.totalTokens + side.input + side.output : agentIn + agentOut) + index.inputTokens + index.outputTokens,
           indexInputTokens: index.inputTokens,
           indexOutputTokens: index.outputTokens,
           ...(index.calls > 0 ? { indexCalls: index.calls } : {}),
@@ -257,6 +270,7 @@ export function createUsageMetadataTracker(model: string): {
           ...(runClosest ? { closest: runClosest } : {}),
           ...(runNotDone.length > 0 ? { notDone: [...runNotDone] } : {}),
           ...(runCoverage ? { coverage: runCoverage } : {}),
+          ...(runCoverage && runReadOn ? { readOn: runReadOn } : {}),
           ...(runOpeningPages.length > 0 ? { openingPages: [...runOpeningPages] } : {}),
         };
       }

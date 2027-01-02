@@ -1179,7 +1179,7 @@ pub(crate) fn bounded_load_options(password: Option<String>) -> lopdf::LoadOptio
 
 /// The most one page content, form or font program may inflate to: as much as the largest
 /// file PageWise opens. The extractor reads no text from a page over 64 MiB; a drawing of that size still opens.
-const MAX_INFLATED_BYTES: usize = doc_check::MAX_DOCUMENT_BYTES as usize;
+pub(crate) const MAX_INFLATED_BYTES: usize = doc_check::MAX_DOCUMENT_BYTES as usize;
 
 /// The most a document's fonts, or the large streams of a file under repair, may inflate to together (55.0).
 const MAX_INFLATED_TOGETHER: usize = 4 * MAX_INFLATED_BYTES;
@@ -1415,10 +1415,10 @@ fn check_inflated_size(stream: &lopdf::Stream) -> Result<(), String> {
 }
 
 /// `check_inflated_sizes` for a file this parser cannot read and the extractor may repair:
-/// the streams of the objects that begin at `offsets`, or every one that does not say it is
-/// an image or an attachment. How they nest is not known: those past what the extractor reads
-/// the text of are counted together.
-fn check_raw_streams(
+/// the streams of the objects that begin at `offsets`, or every one; one that says it is an
+/// image or an attachment is measured by itself (62.0), for anything may say so. How
+/// they nest is not known: those past what the extractor reads the text of are counted together.
+pub(crate) fn check_raw_streams(
     bytes: &[u8],
     offsets: Option<&std::collections::BTreeSet<usize>>,
 ) -> Result<(), String> {
@@ -1443,10 +1443,8 @@ fn check_raw_streams(
         let data = at + b"stream".len();
         let end = find(b"endstream", data).unwrap_or(bytes.len());
         let has = |name: &[u8]| memchr::memmem::find(head, name).is_some();
-        let wanted = match offsets {
-            Some(offsets) => offsets.range(from..at).next().is_some(),
-            None => !has(b"/Image") && !has(b"/EmbeddedFile"),
-        };
+        let wanted = offsets.is_none_or(|offsets| offsets.range(from..at).next().is_some());
+        let set_apart = offsets.is_none() && (has(b"/Image") || has(b"/EmbeddedFile"));
         if wanted {
             let mut filters: Vec<(usize, &[u8])> = FILTERS
                 .iter()
@@ -1469,7 +1467,7 @@ fn check_raw_streams(
             let stream = lopdf::Stream::new(dict, bytes[start..end].to_vec());
             if inflated_bound(&stream) > LARGE {
                 let size = inflated_size(&stream)?;
-                together += if size > LARGE { size } else { 0 };
+                together += if size > LARGE && !set_apart { size } else { 0 };
                 if together > MAX_INFLATED_TOGETHER {
                     return Err(inflates_past(MAX_INFLATED_TOGETHER));
                 }

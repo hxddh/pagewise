@@ -77,6 +77,10 @@ describe("1. CSV cells are spreadsheet-safe", () => {
     expect(csvSafeCell(input)).toBe(expected);
   });
 
+  it.each(["\u2800", "\u0000", "\u0001", "\u001B", "\u007F", "\u200B\u2800\u0008 "])("lets nothing unseen hide a formula (62.0): %j", (unseen) => {
+    expect(csvSafeCell(`${unseen}=1+1`)).toBe("'=1+1");
+  });
+
   it("leaves plain numbers alone", () => {
     expect(csvSafeCell("-5%")).toBe("-5%");
     expect(csvSafeCell("-1,200")).toBe('"-1,200"');

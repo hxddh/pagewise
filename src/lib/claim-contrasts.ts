@@ -25,6 +25,7 @@ const OPPOSITES: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/\bjointly\b|连带/i, /\bseverally\s+(?:and|but)\s+not\s+jointly\b|按份/i],
   [/\bwhichever\s+(?:comes|occurs|is)\s+(?:first|earlier|sooner)\b|以(?:先|较早)|孰早/i, /\bwhichever\s+(?:comes|occurs|is)\s+(?:last|later)\b|以较晚|孰晚/i],
   [/\bhigher\s+of\b|\bgreater\s+of\b|孰高/i, /\blower\s+of\b|\blesser\s+of\b|孰低/i],
+  [/\bapprov(?:ed|es)\b|(?<!不予|未获|未经|未)批准/i, /\breject(?:ed|s)\b|\bturned\s+down\b|否决|驳回|不予批准/i],
   [/增产/, /减产/],
   [/加息/, /降息/],
 ];

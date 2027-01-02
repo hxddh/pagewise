@@ -173,14 +173,21 @@ export function visionCallOptions(role: ResolvedRole): CallOptions {
   };
 }
 
-/** A short side call (a section summary): the weakest level, "none" when offered. */
-export function quickCallOptions(role: ResolvedRole): CallOptions {
+/**
+ * A short side call (a section summary): the weakest level, "none" when offered. `room`: what a longer one asks for, and
+ * what it does of a model that thinks, as far as the model's own limit and window go (62.0).
+ */
+export function quickCallOptions(role: ResolvedRole, room?: { plain: number; thinking: number }): CallOptions {
   const reasoning = weakest(role.capabilities.reasoningEfforts, false);
   // A few local models think whatever they are asked, and need the room to get to their answer.
   const mayThink = thinks(role, reasoning) || (role.connection.kind === "ollama" && reasoning !== undefined);
   return {
     ...(reasoning !== undefined ? { reasoning } : {}),
-    maxOutputTokens: mayThink ? QUICK_MAX_OUTPUT_TOKENS_REASONING : QUICK_MAX_OUTPUT_TOKENS,
+    maxOutputTokens: room
+      ? Math.min(cappedOutput(role, mayThink ? room.thinking : room.plain), outputRoom(role.capabilities.contextTokens))
+      : mayThink
+        ? QUICK_MAX_OUTPUT_TOKENS_REASONING
+        : QUICK_MAX_OUTPUT_TOKENS,
     providerOptions: providerOptionsFor(role, reasoning),
   };
 }

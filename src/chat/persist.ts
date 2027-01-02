@@ -14,7 +14,7 @@ import {
   type StoreHandle,
 } from "../lib/atomic-store";
 import { memoryOnly } from "../lib/memory-only";
-import { prepareMessagesForPersist } from "../lib/persist-messages";
+import { holdsQuotes, prepareMessagesForPersist } from "../lib/persist-messages";
 import { hydrateChatMessages, normalizeUIMessages } from "../lib/messages-utils";
 import { createStoreRuntime } from "../lib/json-store";
 import { clearStoreUnreadable, reportStoreUnreadable, reportWriteFailed, reportWriteSucceeded } from "../lib/store-health";
@@ -391,9 +391,8 @@ export const questionsIn = (path: string) =>
  */
 async function withoutPages(store: StoreHandle, path: string): Promise<unknown> {
   const raw = await withoutReplaced(store, path);
-  if (isSidecarRef(raw) && raw.bare) return raw;
   const messages = normalizeUIMessages(await resolveStoredPayload(raw));
-  if (messages.length === 0) return raw;
+  if (messages.length === 0 || (isSidecarRef(raw) && raw.bare && !holdsQuotes(messages))) return raw;
   const sidecar = crypto.randomUUID();
   await writeStoreFile(chatFileName(sidecar), JSON.stringify(prepareMessagesForPersist(messages, true)));
   await store.set(chatKey(path), { ...(isSidecarRef(raw) ? { ...raw, replaces: raw.sidecar } : {}), sidecar, bare: true });
@@ -426,6 +425,19 @@ export async function storedChats(): Promise<{ path: string; identity?: string }
     if (!isSidecarRef(raw) || !raw.bare) found.push({ path, identity: isSidecarRef(raw) ? raw.identity : undefined });
   }
   return found;
+}
+
+/** What was learnt of an answer after its conversation was left (62.0): put with it where it is kept, and nowhere when it is not. */
+export async function noteOnMessage(path: string, id: string, kept: object): Promise<void> {
+  await runtime.withStoreLock(async () => {
+    const noted = (messages: UIMessage[]) => messages.map((m) => (m.id === id ? { ...m, metadata: { ...(m.metadata as object | undefined), ...kept } } : m));
+    const unsaved = waiting.get(path);
+    if (unsaved) waiting.set(path, { ...unsaved, messages: noted(unsaved.messages) });
+    const raw = await (await runtime.store()).get<unknown>(chatKey(path));
+    if (!isSidecarRef(raw)) return;
+    const messages = normalizeUIMessages(await resolveStoredPayload(raw));
+    if (messages.some((m) => m.id === id)) await writeStoreFile(chatFileName(raw.sidecar), JSON.stringify(noted(messages)));
+  });
 }
 
 export async function saveChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {

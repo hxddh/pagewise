@@ -18,7 +18,7 @@
  * built at send time that tells the model which of its citations failed — can
  * read what the chips already worked out without waiting on IPC.
  */
-import { readingOf } from "./second-reading-store";
+import { clearedOf, readingOf } from "./second-reading-store";
 import { contrastMismatch } from "./claim-contrasts";
 import { limitMismatch } from "./claim-limits";
 import { grantsAndDenies, standsInPassage, statedElsewhere } from "./claim-scope";
@@ -1011,6 +1011,20 @@ function verdictOf(
   return verdict;
 }
 
+/** Whether the page itself is against the sentence: of a check with one passage, as those compared by the model are. */
+export function hardAgainst(
+  check: CitationCheck,
+  claim: string,
+  quote?: string | null,
+  path?: string,
+  siblings?: ReadonlyArray<Pick<Citation, "pages" | "quote">>,
+  lookup: typeof cachedCitationCheck = cachedCitationCheck,
+): boolean {
+  const only = check.candidates?.[0] ?? { passage: check.passage ?? "", skipped: check.skipped, tableSlice: check.tableSlice };
+  const { reasons, wordingOnly } = verdictOf(check, only, claim, quote, siblingText(path, siblings, lookup));
+  return reasons.length > 0 && !wordingOnly;
+}
+
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
  * sentence states a number the passage around the quote does not (15.0), when
@@ -1036,7 +1050,8 @@ export function withClaim(
   // The quick model's reading of these very words, when there is one, stands for the rules (50.0).
   const compared = comparedText(check, claim, docPath, siblings, lookup);
   const wrong = compared === null ? undefined : readingOf(claim, compared);
-  if (wrong === false) return check;
+  // Against a figure or a limit one letter does not stand (62.0): it let go 6 wrong sentences of 43 to be right about 4.
+  if (compared !== null && (hardAgainst(check, claim, quote, docPath, siblings, lookup) ? clearedOf(claim, compared) : wrong === false)) return check;
   const candidates =
     check.candidates && check.candidates.length > 0
       ? check.candidates

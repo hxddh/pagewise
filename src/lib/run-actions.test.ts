@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
   marks: [] as Array<{ id: string; page: number; text: string; origin?: string }>,
-  entries: [] as Array<{ id: string; author?: string }>,
+  entries: [] as Array<{ id: string; author?: string; claim?: string }>,
   looked: new Map<number, { text: string }>(),
 }));
 vi.mock("./mark-store", async (orig) => ({ ...(await orig<object>()), getMarks: () => store.marks }));
@@ -16,7 +16,7 @@ vi.mock("./doc-cache", async (orig) => {
   return { docCache: Object.assign(Object.create(actual.docCache), { get: () => doc, getPages: () => pages }) };
 });
 
-import { __resetRunSteeringForTests } from "./agent-steering";
+import { __resetRunSteeringForTests, openRunSteering, steerRun } from "./agent-steering";
 import { checkCitationsOnce } from "./pagewise-chat-transport";
 import { runHistory } from "./run-actions";
 import { createUsageMetadataTracker, noteOpeningPages } from "./run-metadata";
@@ -31,13 +31,14 @@ const mark = (text: string, page = 1) => ({ id: "k", page, text, origin: "assist
 function runOf(...messages: UIMessage[]) {
   const queue = vi.fn();
   const step = checkCitationsOnce({ queue }, "/d.pdf", undefined, runHistory(messages));
-  const finish = () => createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[]; coverage?: object };
+  const finish = () => createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[]; coverage?: object; readOn?: { tokens: number; whole?: string } };
   return {
     say: (text: string) => step({ text }),
-    call: (toolName: string, output: object) => step({ toolCalls: [{ toolName }], toolResults: [{ toolName, output }] }),
+    call: (toolName: string, output: object, input: object = {}) => step({ toolCalls: [{ toolName }], toolResults: [{ toolName, output, input }] }),
     notes: () => queue.mock.calls.map((c) => c[0] as string).filter((n) => n.startsWith("Action check")),
     notDone: () => finish().notDone,
     coverage: () => finish().coverage,
+    readOn: () => finish().readOn,
   };
 }
 
@@ -100,6 +101,36 @@ describe("what was done, by the results and the stores (59.0)", () => {
     expect([none.notes(), none.notDone()]).toEqual([[], ["mark"]]);
   });
 
+  it("an old mark or entry does not bear out a new claim (62.0)", async () => {
+    store.marks = [mark("The fee is 5%.")];
+    store.entries = [{ id: "f1", claim: "The fee is 5%." }];
+    const before = [user("Mark the fee"), message("assistant", part("show", { marked: 1 }), "Marked."), user("Which clauses are risky?")];
+    for (const [says, not] of [
+      ["I have highlighted the termination notice for you.", ["mark"]],
+      ["The termination notice has been recorded in the record.", ["record"]],
+      ["我已为您标出解约通知。", undefined], // No word of it can be compared with English.
+      ["I have already highlighted the termination notice.", undefined],
+      ["The fee is now highlighted.", undefined],
+      ["I have highlighted it.", undefined],
+    ] as const) {
+      const run = runOf(...before);
+      await run.say(says);
+      expect(run.notDone(), says).toEqual(not);
+    }
+    store.marks = [mark("服务费为百分之五。")];
+    const zh = () => runOf(user("标出费用"), message("assistant", part("show", { marked: 1 }), "已标出。"), user("哪些条款有风险？"));
+    for (const [says, not] of [["我已为您标出解约通知。", ["mark"]], ["我之前已标出解约通知。", undefined], ["我已为您标出费用。", undefined]] as const) {
+      const run = zh();
+      await run.say(says);
+      expect(run.notDone(), says).toEqual(not);
+    }
+    // Done in this run, it is so.
+    const run = runOf(...before);
+    await run.call("show", { marked: 1 });
+    await run.say("I have highlighted the termination notice for you.");
+    expect(run.notDone()).toBeUndefined();
+  });
+
   it("what was marked and then taken back is no longer marked", async () => {
     const run = runOf(user("Mark the fee"), message("assistant", part("show", { marked: 1 }), "Marked."), user("Undo that"), message("assistant", part("show", { unmarked: 1 }), "Removed."), user("Which fee is that?"));
     await run.say("I have highlighted the fee.");
@@ -149,6 +180,19 @@ describe("how much was read, under an answer that something is not there (60.0)"
     expect(run.coverage()).toEqual({ read: 3, of: 4 });
   });
 
+  it("a page read in part is still to be read by who reads them all (62.0)", async () => {
+    noteOpeningPages([1]);
+    const run = runOf(user("Is there a penalty?"));
+    await run.call("read", { pages: [{ page: 2, text: "the first half", complete: false }], next: { pages: "2", offset: 14 } });
+    await run.say("The document does not mention a penalty. 〔—〕");
+    expect(run.coverage()).toEqual({ read: 2, of: 4 });
+    expect(run.readOn()!.whole).toBe("1");
+    await run.call("read", { pages: [{ page: 2, text: "the rest" }, { page: 3, text: "all of it" }] }, { pages: "2-3", offset: 14 });
+    store.looked.clear();
+    await run.say("The document still does not mention a penalty. 〔—〕");
+    expect(run.readOn()!.whole).toBe("1, 3");
+  });
+
   // 61.0: in other words, or with the mark after the full stop.
   it.each([
     "合同中没有关于转租的内容。", "合同里没有关于转租的条款。", "文中找不到该信息。", "未见相关约定。", "There is no clause on subletting.", "I could not find anything about subletting.",
@@ -186,5 +230,30 @@ describe("how much was read, under an answer that something is not there (60.0)"
     const all = runOf(user("Hi"), read, user("Is there a penalty?"));
     await all.say("The document does not mention a penalty.");
     expect(all.coverage()).toEqual({ read: 2, of: 4 });
+  });
+});
+
+describe("every page read before the answer (62.0)", () => {
+  const swept = { pages: [1, 2, 3, 4], hint: "", kept: { coverage: { read: 4, of: 4, asked: true } } };
+  const answered = async (said?: string) => {
+    const step = checkCitationsOnce({ queue: vi.fn() }, "/d.pdf", undefined, { ...runHistory([user("What is the fee?")]), swept });
+    if (said) {
+      openRunSteering({ steer: async () => ({ type: "delivered" }) } as unknown as Parameters<typeof openRunSteering>[0]);
+      steerRun(said);
+      await Promise.resolve();
+      await Promise.resolve();
+      await step({ toolCalls: [{ toolName: "read" }], toolResults: [{ toolName: "read", output: { pages: [{ page: 2, text: "Notice is thirty days." }] }, input: {} }] });
+    }
+    await step({ text: 'The fee is 5%〔p1 "The fee is 5%"〕.' });
+    return createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { coverage?: object; readOn?: object };
+  };
+
+  it("was for the question: of what the reader asks for since, the pages really read are said, and all can be read again", async () => {
+    expect(await answered()).toMatchObject({ coverage: { read: 4, of: 4, asked: true } });
+    const since = await answered("Also list the termination grounds");
+    expect(since.coverage).toEqual({ read: 1, of: 4 });
+    expect(since.readOn).toMatchObject({ tokens: expect.any(Number) });
+    // Words that look for nothing else leave it as it was.
+    expect((await answered("ok")).coverage).toMatchObject({ asked: true });
   });
 });

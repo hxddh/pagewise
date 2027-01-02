@@ -206,4 +206,10 @@ describe("a quote with bars in it", () => {
     expect(cells[2]!.textContent).toBe("lower");
     expect(container.querySelector("button.cite, .cite")).not.toBeNull();
   });
+
+  it("whatever backslashes stand before one (62.0)", async () => {
+    const { container } = render(<Markdown>{`| A | B | C |\n|---|---|---|\n| WEB | 35.4 〔p2 "C:\\\\|41.2"〕 | lower |`}</Markdown>);
+    await waitFor(() => expect(container.querySelectorAll("tbody td")).toHaveLength(3));
+    expect([...container.querySelectorAll("tbody td")].map((c) => c.textContent)).toEqual(["WEB", "35.42", "lower"]);
+  });
 });

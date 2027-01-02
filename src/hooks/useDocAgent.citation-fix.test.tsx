@@ -42,6 +42,8 @@ vi.mock("../model/roles", () => ({
 }));
 const readAgain = vi.hoisted(() => vi.fn(async (_: unknown) => {}));
 vi.mock("../lib/second-reading", () => ({ readAnswersAgain: readAgain }));
+const noteOnMessage = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../chat/persist", () => ({ noteOnMessage }));
 vi.mock("../lib/pdf", () => ({ capturePageFilePart: async () => null }));
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 
@@ -82,6 +84,28 @@ describe("citation corrections on a completed run (38.0)", () => {
     expect(asked).toHaveLength(1);
     const read = asked[0]!.messages.find((m) => m.id === asked[0]!.finished)!;
     expect(read.parts.filter((p) => p.type === "text").map((p) => p.text)).toEqual(['The fee is 7% 〔p6 "seven percent"〕. Done.']);
+  });
+
+  it("have the second reading go on when the reader opens another document, and kept with the conversation it is of (62.0)", async () => {
+    readAgain.mockClear();
+    const cap: { current: ReturnType<typeof useDocAgent> | null } = { current: null };
+    function Probe({ id }: { id: string }) { cap.current = useDocAgent(id); return null; }
+    const view = render(<Probe id="doc-a" />);
+    await act(async () => {
+      await cap.current!.run.send({ path: "/a.pdf", docName: "a.pdf", docKind: "pdf", viewingPage: 1, totalPages: 9, text: "fee?" });
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    type Asked = { finished: string | null; signal: AbortSignal; save: (id: string, kept: object) => void };
+    const reading = readAgain.mock.calls.map((c) => c[0] as Asked).find((a) => a.finished)!;
+    await act(async () => reading.save(reading.finished!, { secondReading: { a: true } }));
+    expect(noteOnMessage).not.toHaveBeenCalled();
+    act(() => cap.current!.run.reset());
+    view.rerender(<Probe id="doc-b" />);
+    expect(reading.signal.aborted).toBe(false);
+    const kept = { secondReading: { a: true, b: false } };
+    await act(async () => { reading.save(reading.finished!, kept); await new Promise((r) => setTimeout(r, 20)); });
+    expect(noteOnMessage).toHaveBeenCalledExactlyOnceWith("/a.pdf", reading.finished, kept);
+    expect(cap.current!.messages.list).toEqual([]);
   });
 
   it.each([

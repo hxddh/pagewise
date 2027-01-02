@@ -851,6 +851,24 @@ describe("a document whose record may be another's (61.0)", () => {
     expect(record.decline).toHaveBeenCalledOnce();
     expect(wb.record.found).toBeNull();
   });
+
+  it("begins with nothing when what it opened with is another's, after that is saved as the other's (62.0)", async () => {
+    loadChatMock.mockResolvedValue([turn("q1"), turn("a1", "assistant")]);
+    record.found = { ...found, kind: "changed", from: "/a.pdf" };
+    await openA();
+    await waitFor(() => expect(wb.record.found?.kind).toBe("changed"));
+    await waitFor(() => expect(ids(wb)).toEqual(["q1", "a1"]));
+    saveChatMock.mockClear();
+    let savedFirst = 0;
+    record.decline.mockImplementationOnce(async () => void (savedFirst = saveChatMock.mock.calls.length));
+    await act(async () => wb.record.decline());
+    expect(savedFirst).toBe(1);
+    expect((saveChatMock.mock.calls[0]![1] as { id: string }[]).map((m) => m.id)).toEqual(["q1", "a1"]);
+    expect(wb.record.found).toBeNull();
+    await waitFor(() => expect(ids(wb)).toEqual([]));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 700))));
+    expect(saveChatMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("switching to a long document (45.0, S2)", () => {

@@ -6,7 +6,6 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { docCache } from "../lib/doc-cache";
 import { clearQuestionDrafts, flushDrafts, keepQuestionDrafts, loadDrafts } from "../lib/drafts";
-import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { isTauriRuntime } from "../lib/runtime";
@@ -379,10 +378,9 @@ export function useWorkbench(): Workbench {
             typed,
             flushChatNowRef.current(),
             flushDrafts(),
-            flushIndexStore(),
             savePlace(),
             firstView().then((m) => m.noteFirstView()),
-            ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
+            ...(rt ? [rt.flushIndexStore(), rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
           ]).then(() => {
             finished = true;
           });
@@ -638,7 +636,7 @@ export function useWorkbench(): Workbench {
         reloadRt.forgetOcr(path);
         reloadRt.forgetFigureText(path);
         clearDocumentIndexState(path);
-        forgetIndexIdentity(path);
+        reloadRt.forgetIndexIdentity(path);
         reloadRt.clearSearchFoldCache();
         reloadRt.clearPdfCache(path);
       }
@@ -742,7 +740,7 @@ export function useWorkbench(): Workbench {
             left = true;
             agent.run.reset();
             messagesRef.current = [];
-          });
+          }, isSilentHotReload);
           if (epochRef.current !== myEpoch) return;
 
           let messages: PageWiseUIMessage[] = messagesToSave;
@@ -1172,9 +1170,25 @@ export function useWorkbench(): Workbench {
   const declineRecord = useCallback(async () => {
     const doc = documentRef.current;
     if (!doc || !asked) return;
+    const rt = await loadDocumentRuntime();
+    if (asked.kind === "changed") {
+      // It is on the screen until now: saved as the other's, and then this document begins with nothing (62.0).
+      agent.run.stop();
+      await agent.run.waitForIdle();
+      await flushChatNow();
+      if (documentRef.current?.path !== doc.path) return;
+      agent.run.reset();
+      agentSetMessagesRef.current([]);
+      messagesRef.current = [];
+    }
     setFoundRecord(null);
-    await (await loadDocumentRuntime()).declineRecord(asked, doc);
-  }, [asked]);
+    await rt.declineRecord(asked, { ...doc, identity: identityNow(doc) });
+    if (asked.kind !== "changed" || documentRef.current?.path !== doc.path) return;
+    await Promise.all([rt.loadMarks(doc.path, identityNow(doc), doc.stamp), rt.loadFindings(doc.path, identityNow(doc), doc.stamp)]);
+    chatHydrateRef.current = { path: doc.path, messages: [] };
+    setChatHydrateNonce((n) => n + 1);
+    setHasConversation(false);
+  }, [agent, asked, flushChatNow, identityNow]);
 
   const revealAction = useCallback(
     (savedPath: string) => ({

@@ -14,8 +14,11 @@ import { answerOfStep } from "./stray-thinking";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
+import { compressPageRanges } from "./page-ranges";
+import { wholePages } from "./read-pages";
 import { NO_HISTORY, runActions, runHistory, type RunHistory } from "./run-actions";
-import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, openingPages } from "./run-metadata";
+import type { Swept } from "./read-sweep";
+import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, noteReadOn, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -133,6 +136,14 @@ export class PagewiseChatTransport<
     try {
       consumeRunTimedOut();
       setAgentRunAbortSignal(abortSignal);
+      const history = runHistory(validatedMessages);
+      const asked = runtimeContext.messageContext;
+      let swept: Swept | undefined;
+      if (asked?.readAll) {
+        const { sweepDocument } = await import("./read-sweep");
+        swept = await sweepDocument(asked.path, asked.totalPages, history.before ? `${history.before}\n${history.question}` : history.question, asked.readAll, abortSignal, asked);
+        asked.swept = swept.hint;
+      }
       result = await agent.stream({
         prompt: modelMessages,
         abortSignal,
@@ -144,7 +155,7 @@ export class PagewiseChatTransport<
         // this before it decides whether the run goes on.
         onStepEnd: chainStepEnd(
           tracker.onStepEnd,
-          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, { ...runHistory(validatedMessages), readAll: runtimeContext.messageContext?.readAll }),
+          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, { ...history, swept }),
         ),
         // A deadline and the Stop button both abort the run; only the reason
         // tells them apart. See `noteRunTimedOut` (also wired in `createDocAgent`
@@ -235,7 +246,7 @@ export function checkCitationsOnce(
   const asked = typeof history === "string" ? { ...NO_HISTORY, question: history } : history;
   const { question } = asked;
   const actions = runActions(path, asked);
-  const { read } = actions;
+  const { read, whole } = actions;
   const searched: string[] = [];
   let actionNudged = false;
   /** The answer, while the model is asked whether something was to be done beside it (60.0): what it replies is no answer. */
@@ -252,7 +263,11 @@ export function checkCitationsOnce(
   let inVain = false;
   noteNotDone([]);
   noteClosestPassage(null);
-  noteCoverage(null);
+  /** The reading of every page before the answer. It was for what was asked then: not for what the reader says since. */
+  let swept = asked.swept;
+  const seenPages = () => new Set([...openingPages(), ...asked.readBefore, ...(swept?.pages ?? []), ...read]);
+  noteCoverage(asked.swept?.kept.coverage ?? null);
+  noteReadOn(asked.swept?.kept.readOn ?? null);
   /** The quotes of an answer, put right or sent back to be: the answer as it then stands, or null where its step has had its say. */
   const checked = async (path: string, written: string): Promise<string | null> => {
     const { docCache } = await import("./doc-cache");
@@ -292,14 +307,23 @@ export function checkCitationsOnce(
       const { closestPassage } = await import("./closest-passage");
       noteClosestPassage(actions.topic() ? closestPassage(docCache.getPages(path), actions.topic(), answer) : null);
     }
-    if (denies) {
-      const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
+    // All of it was read first: how much that was is known, whatever the answer says (62.0).
+    if (!swept && (denies || asked.swept)) {
+      const seen = seenPages();
       // A blank page has nothing to read: one that was looked at and had no words, not a scan still to be recognised.
       const [{ cachedOcrPage }, { MIN_INDEX_CHARS }] = await Promise.all([import("./ocr/ocr-service"), import("./page-text-merge")]);
       const looked = (page: number) => (cachedOcrPage(path, page)?.text.trim().length ?? Infinity) < MIN_INDEX_CHARS;
       const blank = docCache.getPages(path).filter((p) => !p.text.trim() && !seen.has(p.page) && looked(p.page)).length;
-      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages, ...(asked.readAll ? { asked: true } : {}) } : null);
-    } else noteCoverage(null);
+      const some = seen.size + blank < totalPages;
+      noteCoverage(some ? { read: seen.size, of: totalPages } : null);
+      if (some) {
+        const { tokensToRead } = await import("./read-sweep");
+        // What was read for another question was not read for this one.
+        const done = new Set([...openingPages(), ...whole]);
+        const identity = docCache.get(path)?.identity;
+        noteReadOn({ tokens: tokensToRead(path, totalPages, done, question), whole: compressPageRanges([...done]), ...(identity ? { identity } : {}) });
+      }
+    } else if (!swept) noteCoverage(null);
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
       if (abortSignal?.aborted || citationsRepaired) return null;
@@ -318,11 +342,19 @@ export function checkCitationsOnce(
   return async (step) => {
     for (const result of step.toolResults ?? []) {
       for (const page of pagesOf(result)) read.add(page);
+      const { toolName, output, input } = result as { toolName?: string; output?: unknown; input?: unknown };
+      if (toolName === "read") for (const page of wholePages(output, input)) whole.add(page);
       inVain = foundNothing(result);
     }
     const heard = heardSteers();
     for (const words of heard.slice(heardOf)) {
+      const topic = actions.topic();
       actions.hear(words);
+      if (swept && actions.topic() !== topic) {
+        swept = undefined;
+        noteCoverage(null);
+        noteReadOn(null);
+      }
       [actionNudged, standing, claimed] = [false, null, ""];
     }
     heardOf = heard.length;
@@ -366,7 +398,7 @@ export function checkCitationsOnce(
     const topic = actions.topic();
     if (!missingNudged && !citationsRepaired && topic) {
       const { stopsShort, unreadPagesFor, unreadPagesMessage } = await import("./unread-pages");
-      const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
+      const seen = seenPages();
       const unread = stopsShort(answer) ? unreadPagesFor(path, topic, seen) : [];
       // Asked in one language of a document in another, and never searched in the document's (52.0).
       const { otherLanguage, otherLanguageMessage } = await import("./query-language");

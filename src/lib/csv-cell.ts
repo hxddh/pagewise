@@ -7,7 +7,7 @@
  *     folded to a space. Excel and LibreOffice read a lone CR as a row break,
  *     so `a\r=1+1` left alone starts a new row whose first cell is a formula.
  *   - Invisible characters before the first visible one (zero-width spaces,
- *     joiners, BOM, soft hyphen, bidi marks) are dropped, so they cannot hide
+ *     joiners, BOM, soft hyphen, bidi marks, control codes, a blank Braille cell) are dropped, so they cannot hide
  *     a leading `=` from the check below.
  *   - A cell whose first character a spreadsheet may run — `= + - @`, tab, CR,
  *     `|` (DDE), or their full-width forms `＝ ＋ － ＠ ｜` — is prefixed with
@@ -17,7 +17,7 @@
  */
 
 const LEADING_INVISIBLE =
-  /^[\s\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0]+/u;
+  /^[\s\p{Cc}\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\u2800\u3164\uFE00-\uFE0F\uFEFF\uFFA0]+/u;
 const LINE_BREAKS = /[\r\n\u000B\u000C\u0085\u2028\u2029]+/g;
 const FORMULA_LEAD = /^[=+\-@\t\r|\uFF1D\uFF0B\uFF0D\uFF20\uFF5C\u2212]/u;
 /** A signed number, optionally grouped, decimal, percent or currency — not a formula. */

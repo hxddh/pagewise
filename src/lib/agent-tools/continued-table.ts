@@ -24,6 +24,11 @@ const MAX_PAGES_BACK = 8;
 /** Running heads and page numbers between a table and the page edge: short lines, at most this many. */
 const MAX_EDGE_LINES = 2;
 const MAX_EDGE_LINE_CHARS = 80;
+/** A note under a table, or where it is from, however long (62.0). */
+const NOTE_RE = /^\s*(?:[*†‡§¹²³]|\(\d{1,2}\)|\[\d{1,2}\]|(?:notes?|sources?)\b|(?:附?注|说明|备注|(?:资料|数据)?来源)\s*[:：\d])/i;
+/** A table named on the line over it is one of its own. */
+const CAPTION_RE = /^\W*(?:table|schedule|exhibit|[附图]?表)\s*[\d一二三四五六七八九十A-Z]/i;
+const isLongEdge = (line: string, atEnd = false) => line.length > MAX_EDGE_LINE_CHARS && !(atEnd && NOTE_RE.test(line));
 
 function isRow(line: string): boolean {
   const t = line.trim();
@@ -44,6 +49,8 @@ function cells(row: string): string[] {
 
 /** An amount, count or ratio — not a bare year, which is a column label as often as a value. */
 const FIGURE_RE = /^[(\-−+]?\s*(?:[$€£¥]|US\$|RMB|USD)?\s*\d[\d,]*(?:\.\d+)?\s*%?\s*\)?$/;
+/** A figure there is none of. */
+const NO_FIGURE_RE = /^(?:n\/?a|nil|[-–—]+|不适用)$/i;
 const YEAR_RE = /^(?:19|20)\d{2}$/;
 
 /**
@@ -55,7 +62,7 @@ const YEAR_RE = /^(?:19|20)\d{2}$/;
  */
 function isDataRow(row: string): boolean {
   const figures = cells(row).filter((c) => FIGURE_RE.test(c) && !YEAR_RE.test(c));
-  return figures.length > 0 && !isScale(figures);
+  return (figures.length > 0 && !isScale(figures)) || cells(row).some((c) => NO_FIGURE_RE.test(c));
 }
 
 function isScale(figures: readonly string[]): boolean {
@@ -69,11 +76,11 @@ function tableLines(text: string): string[] | null {
   const all = lines(text);
   let start = 0;
   for (let skipped = 0; start < all.length && !isRow(all[start]!) && skipped < MAX_EDGE_LINES; start += 1, skipped += 1) {
-    if (all[start]!.length > MAX_EDGE_LINE_CHARS) return null;
+    if (isLongEdge(all[start]!)) return null;
   }
   let end = all.length - 1;
   for (let skipped = 0; end >= start && !isRow(all[end]!) && skipped < MAX_EDGE_LINES; end -= 1, skipped += 1) {
-    if (all[end]!.length > MAX_EDGE_LINE_CHARS) return null;
+    if (isLongEdge(all[end]!, true)) return null;
   }
   return all.slice(start, end + 1);
 }
@@ -98,12 +105,29 @@ function isWholeContinuation(text: string, columns: number): boolean {
   return true;
 }
 
+/**
+ * Whether what stands as the page's header may be a row: a table of words at the top of its page, where the page before
+ * ends in one of as many columns. The extractor writes both alike, and no header is better than a wrong one (62.0).
+ */
+function mayBeRow(text: string, header: string, columns: number, pageBefore: string | undefined): boolean {
+  const all = lines(text);
+  const at = all.findIndex(isRow);
+  return (
+    at <= MAX_EDGE_LINES &&
+    all[at]!.trim() === header &&
+    !all.slice(0, at).some((l) => isLongEdge(l) || CAPTION_RE.test(l)) &&
+    !all.slice(at + 2).some((l) => isRow(l) && isDataRow(l)) &&
+    pageBefore !== undefined &&
+    trailingTableHeader(pageBefore)?.columns === columns
+  );
+}
+
 /** The table the page ends inside: its header row and separator, and its column count. */
 export function trailingTableHeader(text: string): { header: string; columns: number } | null {
   const all = lines(text);
   let end = all.length - 1;
   for (let skipped = 0; end >= 0 && !isRow(all[end]!) && skipped < MAX_EDGE_LINES; end -= 1, skipped += 1) {
-    if (all[end]!.length > MAX_EDGE_LINE_CHARS) return null;
+    if (isLongEdge(all[end]!, true)) return null;
   }
   if (end < 0 || !isRow(all[end]!)) return null;
   // Walk up the table's rows to its separator; the line above it is the header.
@@ -121,7 +145,7 @@ export function headerlessOpeningColumns(text: string): number | null {
   const all = lines(text);
   let start = 0;
   for (let skipped = 0; start < all.length && !isRow(all[start]!) && skipped < MAX_EDGE_LINES; start += 1, skipped += 1) {
-    if (all[start]!.length > MAX_EDGE_LINE_CHARS) return null;
+    if (isLongEdge(all[start]!)) return null;
   }
   const first = all[start];
   if (first === undefined || !isRow(first) || SEP_RE.test(first)) return null;
@@ -151,7 +175,8 @@ export function continuedTableHeaderAcross(
     const prev = trailingTableHeader(text);
     if (!prev || prev.columns !== columns) return null;
     // A "header" of figures is a fragment's first row: its real header is not known.
-    if (isDataRow(prev.header.split("\n")[0]!)) return null;
+    const names = prev.header.split("\n")[0]!;
+    if (isDataRow(names) || mayBeRow(text, names, columns, pageBefore(back + 1))) return null;
     return { header: prev.header, back };
   }
   return null;

@@ -145,9 +145,11 @@ const AHEAD_PX = 1200;
 /**
  * How many rows to draw, and how high a gap stands for the others (61.0): a screenful with the panel, and more as the
  * reader comes near them. All 500 at once stopped the app for 0.3 s. `gap` goes on what stands after the last row.
+ * Another `scope` is another list, and begins again; `leaving` rows are on screen and not of it (62.0).
  */
-function useDrawnRows(count: number): { drawn: number; gap: (el: HTMLElement | null) => void; gapHeight: number } {
-  const [{ drawn, row }, setDrawn] = useState({ drawn: FIRST_ROWS, row: 0 });
+function useDrawnRows(count: number, scope: string, leaving = 0): { drawn: number; gap: (el: HTMLElement | null) => void; gapHeight: number } {
+  const [{ drawn, row, of }, setDrawn] = useState({ drawn: FIRST_ROWS, row: 0, of: scope });
+  if (of !== scope) setDrawn({ drawn: FIRST_ROWS, row, of: scope });
   const [gap, setGap] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!gap) return;
@@ -155,15 +157,15 @@ function useDrawnRows(count: number): { drawn: number; gap: (el: HTMLElement | n
       ([seen]) => {
         if (!seen) return;
         const top = gap.getBoundingClientRect().top;
-        const each = Math.max(1, (top - gap.parentElement!.getBoundingClientRect().top) / drawn);
+        const each = Math.max(1, (top - gap.parentElement!.getBoundingClientRect().top) / (drawn + leaving));
         const near = seen.isIntersecting && seen.rootBounds ? Math.min(Math.ceil((seen.rootBounds.bottom - top) / each) + FIRST_ROWS, MOST_ROWS) : 0;
-        setDrawn({ drawn: drawn + near, row: each });
+        setDrawn({ drawn: drawn + near, row: each, of: scope });
       },
       { root: scrollerOf(gap), rootMargin: `${AHEAD_PX}px 0px` },
     );
     watch.observe(gap);
     return () => watch.disconnect();
-  }, [gap, drawn]);
+  }, [gap, drawn, scope, leaving]);
   return { drawn, gap: setGap, gapHeight: Math.max(0, count - drawn) * row };
 }
 
@@ -177,13 +179,15 @@ function AnimatedList<T>({
   items,
   keyOf,
   renderItem,
+  scope = "",
 }: {
   items: readonly T[];
+  /** What the list is narrowed to. */
+  scope?: string;
   keyOf: (item: T) => string;
   renderItem: (item: T, style: CSSProperties | undefined) => ReactNode;
 }) {
   const reduced = prefersReducedMotion();
-  const { drawn, gap, gapHeight } = useDrawnRows(items.length);
   // What the list showed last, what has finished arriving, and what is leaving —
   // state adjusted while rendering when `items` changes (47.0), where refs written
   // during render kept the React Compiler off the whole panel.
@@ -191,6 +195,7 @@ function AnimatedList<T>({
     const initial = new Set(items.map(keyOf));
     return { prev: items, settled: initial, exiting: new Map<string, { item: T; index: number }>() };
   });
+  const { drawn, gap, gapHeight } = useDrawnRows(items.length, scope, shown.exiting.size);
   if (shown.prev !== items) {
     const currentKeys = new Set(items.map(keyOf));
     if (reduced) {
@@ -199,7 +204,8 @@ function AnimatedList<T>({
       const exiting = new Map(shown.exiting);
       const settled = new Set(shown.settled);
       for (const k of currentKeys) exiting.delete(k);
-      shown.prev.forEach((prevItem, idx) => {
+      // Of what was there to see: a search over 500 entries drew them all, to take them away (62.0).
+      shown.prev.slice(0, drawn).forEach((prevItem, idx) => {
         const k = keyOf(prevItem);
         if (!currentKeys.has(k) && !exiting.has(k)) {
           exiting.set(k, { item: prevItem, index: idx });
@@ -452,6 +458,7 @@ export const RecordPanel = memo(function RecordPanel({
     setExportOpen(false);
     run();
   };
+  const scope = JSON.stringify([path, filter.trim(), filterMode, thisPageOnly && currentPage]);
   const narrowing = filter.trim() !== "" || filterMode !== "all";
   const tools = hasControls && (
     <>
@@ -557,6 +564,7 @@ export const RecordPanel = memo(function RecordPanel({
               <RecordMatrixTable
                 path={path}
                 rows={rows}
+                scope={scope}
                 all={all}
                 stamp={stamp}
                 totalPages={totalPages}
@@ -568,6 +576,7 @@ export const RecordPanel = memo(function RecordPanel({
               <ul className="record-list">
                 <AnimatedList
                   items={rows}
+                  scope={scope}
                   keyOf={(finding) => finding.id}
                   renderItem={(finding, motionStyle) => (
                     <RecordEntry
@@ -609,6 +618,7 @@ export const RecordPanel = memo(function RecordPanel({
 function RecordMatrixTable({
   path,
   rows,
+  scope,
   all,
   stamp,
   totalPages,
@@ -618,6 +628,7 @@ function RecordMatrixTable({
 }: {
   path: string;
   rows: readonly Finding[];
+  scope: string;
   all: readonly Finding[];
   stamp: string;
   totalPages: number;
@@ -626,7 +637,7 @@ function RecordMatrixTable({
   onRevealFinding?: (id: string, page: number) => void;
 }) {
   const { t } = useI18n();
-  const { drawn, gap, gapHeight } = useDrawnRows(rows.length);
+  const { drawn, gap, gapHeight } = useDrawnRows(rows.length, scope);
   return (
     <div className="record-matrix-wrap">
       <table className="record-matrix-table">

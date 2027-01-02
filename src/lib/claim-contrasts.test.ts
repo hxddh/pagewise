@@ -26,6 +26,8 @@ describe("a claim that says the opposite in other words (54.0)", () => {
     ["Operating costs were $30.1 million in 2023.", COSTS],
     ["Visitor numbers were 18% above the earlier level.", VISITS],
     ["Replace the seal at 8,000 hours or two years, whichever comes later.", VISITS],
+    ["The committee approved the proposal.", "The committee rejected the proposal after a lengthy debate."],
+    ["董事会批准了该议案。", "董事会否决了该议案。"],
     ["本项目接受联合体投标", "本项目不接受联合体投标。开标时间另行通知。"],
     ["客户集中度逐年上升", "报告期内，客户集中度逐年下降。"],
   ])("%s", (claim, passage) => expect(check(claim, passage)).not.toEqual([]));
@@ -38,6 +40,9 @@ describe("a claim that says the opposite in other words (54.0)", () => {
     ["A server may log requests separately.", RFC],
     ["逾期违约金最高为逾期金额的5%", PENALTY],
     ["球管属于免费更换的范围", COVER],
+    ["The proposal was rejected.", "The committee rejected the proposal. An approved budget is attached."],
+    ["The committee did not approve the proposal.", "The committee rejected the proposal."],
+    ["议案未获批准。", "董事会否决了该议案。"],
     ["甲方负责组织验收，乙方派人到场", ACCEPT],
     ["Operating costs fell to $27.9 million in 2023.", COSTS],
     ["Operating costs had been $30.1 million before 2023.", COSTS],

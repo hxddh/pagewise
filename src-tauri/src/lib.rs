@@ -554,8 +554,14 @@ impl<E> OcrEngineCell<E> {
         if used.0.elapsed() < idle {
             return false;
         }
-        let Ok(mut slot) = self.slot.try_lock() else {
-            return false;
+        let mut slot = match self.slot.try_lock() {
+            Ok(slot) => slot,
+            // Left by a panic: taken for one at work, it was waited for without end (62.0).
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                self.slot.clear_poison();
+                poisoned.into_inner()
+            }
+            Err(std::sync::TryLockError::WouldBlock) => return false,
         };
         *slot = None;
         used.1 = false;

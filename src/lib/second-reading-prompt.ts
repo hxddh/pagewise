@@ -1,3 +1,5 @@
+import { inlineData } from "./prompt-fence";
+
 /**
  * An answer's cited sentences, read once more against the passages they cite
  * (50.0). The rules in `citation-check.ts` pass what they cannot settle, and
@@ -16,18 +18,27 @@ export interface Compared {
   passage: string;
   /** The rules in `citation-check.ts` find nothing against it, and it gives a figure worked out from the passage. */
   worked?: boolean;
+  /** A figure, a limit or a struck word is against it (62.0): asked about on its own, or not at all. */
+  hard?: boolean;
 }
 
 export function secondReadingRequest(items: readonly Compared[]): string {
-  const body = items.map((x, i) => `${i + 1}. SOURCE: ${x.passage}\n   CLAIM: ${x.claim}`).join("\n\n");
+  const body = items.map((x, i) => `${i + 1}. SOURCE: ${inlineData(x.passage, Infinity)}\n   CLAIM: ${inlineData(x.claim, Infinity)}`).join("\n\n");
   return `${body}\n\nAnswer for items 1 to ${items.length}.`;
 }
 
-/** The verdicts by item: true for a contradiction, null where the model gave no letter or two different ones. */
+const VERDICT = /\**(\d+)\**\s*[:.)\-–]?\s*\**([SD])\**/g;
+const ONLY_VERDICTS = /^\s*(?:\**\d+\**\s*[:.)\-–]?\s*\**[SD]\**(?:[\s,;.]+|$))+$/;
+
+/**
+ * The verdicts by item: true for a contradiction, null where the model gave no letter or two different ones. Only of a
+ * reply that is verdicts and nothing else (62.0): "1. Section 2D" read as a mark on the second.
+ */
 export function parseSecondReading(text: string, count: number): Array<boolean | null> {
   const out: Array<boolean | null> = Array.from({ length: count }, () => null);
+  if (!ONLY_VERDICTS.test(text)) return out;
   const seen = new Set<number>();
-  for (const m of text.matchAll(/(\d+)\s*[:.)-]?\s*([SD])(?![A-Za-z])/g)) {
+  for (const m of text.matchAll(VERDICT)) {
     const i = Number(m[1]) - 1;
     if (i < 0 || i >= count) continue;
     const wrong = m[2] === "D";
@@ -57,6 +68,12 @@ export const WORK_PROMPT = `A claim cites a source. Decide whether the claim is 
 Take each figure, date, unit, direction and party in the claim in turn. For one that is not in the source word for word, work it out: subtract, add, multiply, convert the unit, or compare the two values, and write the sum.
 Be brief. Then write one last line: VERDICT: S if every one of them agrees with the source, or VERDICT: D if one of them does not.`;
 
+/** Asked of a quote that shares too little with its sentence to be told by the words (62.0): whether it is evidence for it at all. */
+export const SUPPORT_PROMPT = `You check whether a quoted passage is evidence for a sentence.
+First write, in at most 20 words, what the passage says on the sentence's subject.
+Then write one last line: VERDICT: S if the passage says what the sentence says, or it follows from the passage, or VERDICT: D if the passage is about something else or leaves the sentence's point unsaid.
+Other words, another language, rounding, a figure worked out from the passage, or a detail left out are S.`;
+
 const figuresIn = (text: string) => new Set([...text.matchAll(/\d+(?:,\d{3})*(?:\.\d+)?/g)].map((m) => Number(m[0].replace(/,/g, ""))));
 
 /** Whether the claim gives a figure its passage does not: one that can only be right by a sum. */
@@ -69,11 +86,11 @@ export function needsSum(claim: string, passage: string): boolean {
 export const COMPARE_TOKENS = 140;
 
 export function compareRequest(x: Compared): string {
-  return `SOURCE: ${x.passage}\nCLAIM: ${x.claim}`;
+  return `SOURCE: ${inlineData(x.passage, Infinity)}\nCLAIM: ${inlineData(x.claim, Infinity)}`;
 }
 
-/** True for a contradiction, null where no verdict came. */
+/** True for a contradiction, null where no verdict came: it is the last line, and that line is nothing else. */
 export function parseCompared(text: string): boolean | null {
-  const last = [...text.matchAll(/VERDICT\W*([SD])(?![A-Za-z])/g)].at(-1);
+  const last = /^[\s*_#>-]*VERDICT[\s*_:：-]*([SD])[\s*_.]*$/.exec(text.trim().split("\n").at(-1)!);
   return last ? last[1] === "D" : null;
 }

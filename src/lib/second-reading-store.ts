@@ -28,6 +28,14 @@ export function readingKey(claim: string, passage: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
+/** A hard mismatch let go (62.0) is kept under a key of its own: a letter among twelve said of the same words is not that. */
+export const clearedKey = (claim: string, passage: string): string => `${readingKey(claim, passage)}+`;
+
+/** Whether the model, asked of this sentence alone and then to work it out, found it right both times. */
+export function clearedOf(claim: string, passage: string): boolean {
+  return readings.size > 0 && readings.get(clearedKey(claim, passage)) === false;
+}
+
 /** True: the passage contradicts the claim. False: it does not. Undefined: nobody has asked. */
 export function readingOf(claim: string, passage: string): boolean | undefined {
   return readings.size === 0 ? undefined : readings.get(readingKey(claim, passage));

@@ -24,11 +24,14 @@ const squash = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[
 /** The name of a section says what is under it, and nothing of its own. */
 const isHeading = (quote: string, page: string) => page.split("\n").some((line) => /^\s*#{1,6}\s/.test(line) && squash(line).includes(squash(quote)));
 
+/** Whether the two are in scripts that share no words: any quote with no figure against the sentence would do (62.0). */
+export const wordsApart = (sentence: string, quote: string): boolean => HAN.test(sentence) !== HAN.test(quote);
+
 /** `page`: the text of the page the quote is on, for its headings. */
 export function bearsOut(sentence: string, quote: string, page = ""): boolean {
   if (isHeading(quote, page)) return false;
-  // Across scripts only figures can be compared: the words are left to the reader, as before.
-  if (HAN.test(sentence) !== HAN.test(quote)) return judgeFigures(sentence, quote).contradicted.length === 0;
+  // Across scripts only figures can be compared: the words are the quick model's to read (`wordsApart`).
+  if (wordsApart(sentence, quote)) return judgeFigures(sentence, quote).contradicted.length === 0;
   const [said, quoted] = [content(sentence), content(quote)];
   const shared = [...said].filter((x) => quoted.has(x)).length;
   return shared >= Math.max(1, Math.min(2, said.size)) && shared >= said.size * (HAN.test(sentence) ? SHARE_HAN : SHARE);

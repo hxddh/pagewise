@@ -3,7 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage, UIMessageChunk } from "ai";
 
-const h = vi.hoisted(() => ({ calls: 0, sent: [] as unknown[], next: null as null | "offline" | "partial" | "silent" | "readThenFail" | "refused" | "endless" }));
+const h = vi.hoisted(() => ({ during: () => {}, calls: 0, sent: [] as unknown[], next: null as null | "offline" | "partial" | "silent" | "readThenFail" | "refused" | "endless" }));
 function streamOf(chunks: UIMessageChunk[]): ReadableStream<UIMessageChunk> {
   return new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(ch); c.close(); } });
 }
@@ -13,6 +13,7 @@ vi.mock("../lib/pagewise-chat-transport", () => ({
     constructor(options: { onError: (error: unknown) => string }) { this.options = options; }
     async sendMessages({ messages, abortSignal }: { messages: UIMessage[]; abortSignal?: AbortSignal }) {
       h.calls += 1;
+      h.during();
       h.sent.push(JSON.parse(JSON.stringify(messages)));
       if (h.next === "offline") throw new Error("offline");
       if (h.next === "endless")
@@ -160,6 +161,28 @@ describe("regenerate with real useChat", () => {
     expect(ok).toBe(false);
     expect(cap.current.run.isReplacing()).toBe(false);
     expect(shapeOf(cap.current)).toEqual(WHOLE);
+  });
+
+  it("how far all the pages were read goes with the answer put back, and not with the one that came (62.0)", async () => {
+    const { noteStoppedAt } = await import("../lib/read-on");
+    const cap = await twoTurns("doc-read-all");
+    const at = { coverage: { read: 3, of: 3 }, readOn: { tokens: 0, pages: "1-3", found: [{ page: 2, quote: "x" }] } };
+    const kept = () => (cap.current.messages.list.at(-1)!.metadata as { readOn?: object } | undefined)?.readOn;
+    h.during = () => noteStoppedAt(at);
+    try {
+      h.next = "offline";
+      await act(async () => { await cap.current.run.regenerate({ ...BASE, readAll: true }); });
+      await settle();
+      expect(shapeOf(cap.current)).toEqual(WHOLE);
+      expect(kept()).toEqual(at.readOn);
+      h.next = null;
+      await act(async () => { await cap.current.run.regenerate({ ...BASE, readAll: true }); });
+      await settle();
+      expect(shapeOf(cap.current).at(-1)).toBe("assistant:answer 4");
+      expect(kept()).toBeUndefined();
+    } finally {
+      h.during = () => {};
+    }
   });
 
   it("keeps the words of a new question's answer that was stopped", async () => {

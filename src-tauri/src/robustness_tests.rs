@@ -507,6 +507,23 @@ fn deflated(byte: &[u8], mib: usize) -> Vec<u8> {
     out.finish().unwrap()
 }
 
+#[test]
+fn a_stream_only_called_an_image_is_still_measured() {
+    let object = |dict: &str, data: &[u8]| {
+        let head = format!("<< {dict} /Filter /FlateDecode >>\nstream\n");
+        [head.as_bytes(), data, b"\nendstream\n"].concat()
+    };
+    let bomb = deflated(b"\0", inspect::MAX_INFLATED_BYTES / (1024 * 1024) + 2);
+    for dict in ["% /Image\n", "/Subtype /Image", "/Type /EmbeddedFile"] {
+        let bytes = [b"%PDF-1.5\n".to_vec(), object(dict, &bomb)].concat();
+        assert!(inspect::check_raw_streams(&bytes, None).is_err(), "{dict}");
+    }
+    // Many large scans in a damaged file are no reason to refuse it.
+    let scan = object("/Subtype /Image", &deflated(b"\0", 210));
+    let scans = [b"%PDF-1.5\n".to_vec(), scan.repeat(5)].concat();
+    assert_eq!(inspect::check_raw_streams(&scans, None), Ok(()));
+}
+
 /// One page with `contents` as its content stream, and `extra` as object 6, the
 /// form or image `/X`, or the map of the page's font when it is no XObject.
 fn page_with(contents: (&str, &[u8]), extra: Option<(&str, &[u8])>, xref: bool) -> Vec<u8> {
@@ -841,4 +858,18 @@ fn an_idle_engine_is_dropped_and_loads_again_for_the_next_page() {
     assert!(cell.drop_if_idle(Duration::ZERO));
     assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(1));
     assert!(cell.note_use());
+}
+
+#[test]
+fn an_engine_whose_lock_is_poisoned_is_dropped_too() {
+    let cell: Arc<OcrEngineCell<FakeEngine>> = Arc::new(OcrEngineCell::default());
+    *cell.slot.lock().unwrap() = Some(FakeEngine(0));
+    let held = Arc::clone(&cell);
+    let died = std::thread::spawn(move || {
+        let _slot = held.slot.lock().unwrap();
+        panic!("with the engine in hand");
+    });
+    assert!(died.join().is_err());
+    assert!(cell.drop_if_idle(Duration::ZERO));
+    assert!(cell.slot.lock().unwrap().is_none());
 }

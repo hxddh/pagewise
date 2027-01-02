@@ -21,6 +21,15 @@ const NAMES: ReadonlyArray<readonly [Named, string]> = [
   ["record", String.raw`\brecord|\b(?:note|write|jot)\b.*\bdown\b|\bnote of\b|(?<!登|忘|标|笔)记(?!得|者)|[存写录放][入到进]|收藏(?![品家馆])|\b(?:save|keep)\s+(?:this|that|these|those)\b(?!.*\b(?:as|pdf|file)\b)|\b(?:to|in)\s+(?:my|the)\s+(?:notes|record)\b`],
   ["export", String.raw`\bexport|\b(?:save|download)\b.*\b(?:as|pdf|file)\b|导出|[另保]存[为成]|下载[为成到下]|生成[^的]{0,6}(?:PDF|文件)`],
 ];
+/** What an export is of, which is not asked for beside it: "export the record", 把标注导出 (62.0). */
+const NOTES = String.raw`(?:(?:the|my|your|our|all|these|those|this|of|assistant['’]s)\s+)*(?:records?|highlights|marks|notes|annotations|bookmarks|(?:highlighted|marked|recorded)\s+\w+)\b`;
+const NOTES_ZH = "(?:记录|标注|标记|高亮|批注|划线|笔记)";
+const LIST_ZH = `${NOTES_ZH}(?:\\s*(?:[和及与、]|以及)\\s*${NOTES_ZH})*`;
+const EXPORTED = new RegExp(
+  String.raw`(\b(?:export|save|download)\s+)${NOTES}(?:(?:,|\s+and|\s+or)\s+${NOTES})*|((?:导出|下载)(?:全部|所有|我的|这些|本文|当前|一下|的){0,3})${LIST_ZH}(?![了过](?!的))|[把将]?(?:全部|所有|我的|这些|的){0,3}${LIST_ZH}(?:都|全部)?((?:导出|下载|[另保]存[为成]))`,
+  "gi",
+);
+
 /** "The same for clause 10": a request only after one. */
 const AGAIN = /\b(?:same|again|likewise|as well|too)\b|同样|一样|照|也.{0,2}这[样么]|再[来做]/i;
 
@@ -53,8 +62,9 @@ function readWords(words: string, again: boolean): Record<"named" | "asked" | "r
   let no = false;
   for (const clause of clausesOf(words)) {
     if (ALL_OFF.test(clause)) return { named: new Set(), asked: new Set(), refused: new Set(NAMES.map(([action]) => action)) };
-    const here = NAMES.filter(([, name]) => new RegExp(name, "i").test(clause));
-    const not = here.filter(([, name]) => (no && /\bn?or\b|或/i.test(clause)) || refuses(clause, name));
+    const bare = clause.replace(EXPORTED, (_, ...verbs: Array<string | undefined>) => verbs.slice(0, 3).join(""));
+    const here = NAMES.filter(([, name]) => new RegExp(name, "i").test(bare));
+    const not = here.filter(([, name]) => (no && /\bn?or\b|或/i.test(clause)) || refuses(bare, name));
     no = not.length > 0;
     for (const [action] of not) refused.add(action);
     // "Remove the marks" asks for no mark.
@@ -103,10 +113,15 @@ const CLAIMS: ReadonlyArray<readonly [AskedAction, RegExp, RegExp]> = [
   ["export", /\bI(?:['’]ve| have)?\s+(?:now\s+|also\s+)?exported\b/i, didIt("导出", "的")],
 ];
 
-/** What the answer says it did. A sentence with a citation is about the document. */
-export function claimedActions(answer: string): AskedAction[] {
-  const own = answer.split(/(?<=[。！？!?\n])|(?<=\.)\s+/).filter((s) => !/[〔《]/.test(s)).join("");
-  return CLAIMS.filter(([, english, chinese]) => english.test(own) || chinese.test(own)).map(([action]) => action);
+/** What the answer says it did, where `not` says of the words it says it in that it is not so. A sentence with a citation is about the document. */
+export function claimedActions(answer: string, not: (action: AskedAction, said: string) => boolean = () => true): AskedAction[] {
+  const own = answer.split(/(?<=[。！？!?\n])|(?<=\.)\s+/).filter((s) => !/[〔《]/.test(s));
+  return CLAIMS.filter(([action, english, chinese]) => {
+    const says = (s: string) => english.test(s) || chinese.test(s);
+    const said = own.filter(says);
+    // Put over two sentences, it is in neither.
+    return (said.length > 0 || !says(own.join("")) ? said : [own.join("")]).some((s) => not(action, s));
+  }).map(([action]) => action);
 }
 
 /** What a tool's result did, where it did it. */

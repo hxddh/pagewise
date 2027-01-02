@@ -19,11 +19,11 @@ vi.mock("../model/roles", () => ({ ensureRole }));
 vi.mock("../model/registry", () => ({ languageModel: () => ({}) }));
 vi.mock("../model/policy", () => ({ quickCallOptions: () => ({ maxOutputTokens: 300 }) }));
 
-import { citationCheckMessage, citationProblems } from "./run-citation-check";
+import { citationCheckMessage, citationProblems, quotesThatHold } from "./run-citation-check";
 import { checkTraceable } from "./agent-tools/finding-gate";
 import { cachedCitationCheck, clearCitationChecks, withClaim } from "./citation-check";
 import { forgetReadings } from "./second-reading-store";
-import { COMPARE_PROMPT } from "./second-reading-prompt";
+import { COMPARE_PROMPT, SUPPORT_PROMPT } from "./second-reading-prompt";
 import { getIndexUsageSnapshot, resetIndexUsageTracker } from "./usage-tracker";
 
 const PATH = "/c.pdf";
@@ -132,5 +132,51 @@ describe("the record", () => {
     ensureRole.mockResolvedValue({});
     quick("VERDICT: D");
     expect(await checkTraceable(PATH, wording)).toMatchObject({ mismatch: [] });
+  });
+});
+
+describe("a quote that shares next to nothing with its sentence (62.0)", () => {
+  const UNLIKE = 'Visitors must register at the gate.〔p2 "payable on signing"〕';
+
+  it("is sent back once the quick model finds it is no evidence", async () => {
+    quick("The passage is about a setup fee.\nVERDICT: D");
+    const problems = await citationProblems(PATH, 3, UNLIKE);
+    expect(problems).toMatchObject([{ why: "disagrees with the passage", raw: '〔p2 "payable on signing"〕' }]);
+    expect(generateText.mock.calls.map(([o]) => o.system)).toEqual([SUPPORT_PROMPT]);
+    expect(citationCheckMessage(problems)).toContain("your sentence does not say what the passage does; the passage reads");
+  });
+
+  it.each([
+    ["the model finds it evidence", () => void quick("VERDICT: S")],
+    ["the model gives no verdict", () => void quick("Hard to say.")],
+    ["there is no model", () => void ensureRole.mockResolvedValue(null)],
+  ])("stays when %s", async (_, set) => {
+    set();
+    expect(await citationProblems(PATH, 3, UNLIKE)).toEqual([]);
+  });
+
+  it("is asked about only where the words say nothing, and of three at most", async () => {
+    quick("VERDICT: D");
+    expect(await citationProblems(PATH, 3, 'The setup fee is paid on signing.〔p2 "payable on signing"〕 The main points are:〔p2 "payable on signing"〕')).toEqual([]);
+    // Another of its quotes bears it out.
+    expect(await citationProblems(PATH, 3, 'The setup fee is $350 per site 〔p2 "setup fee is $350 per site"〕〔p3 "in any year"〕.')).toEqual([]);
+    // A figure worked out from it is not for the model to miss.
+    expect(await citationProblems(PATH, 3, 'Two offices together cost 700 dollars.〔p2 "payable on signing"〕')).toEqual([]);
+    expect(generateText).not.toHaveBeenCalled();
+    const many = ["register at the gate", "park behind the hall", "wear a badge", "leave by noon", "keep to the path"].map((w) => `Visitors must ${w}.〔p2 "payable on signing"〕`).join(" ");
+    expect(await citationProblems(PATH, 3, many)).toHaveLength(3);
+  });
+});
+
+describe("a quote found for a sentence in another script (62.0)", () => {
+  const found = async () => (await quotesThatHold(PATH, 3, ["卖方不得向任何第三方披露价格表。"], '1 → 〔p1 "shall not disclose the price list"〕'))!.map((m) => m.fixed);
+
+  it("is put to it only when the quick model finds it says so", async () => {
+    quick("VERDICT: S");
+    expect(await found()).toEqual(['1 → 〔p1 "shall not disclose the price list"〕']);
+    quick("VERDICT: D");
+    expect(await found()).toEqual([""]);
+    ensureRole.mockResolvedValue(null);
+    expect(await found()).toEqual([""]);
   });
 });

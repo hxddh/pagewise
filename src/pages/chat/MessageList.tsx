@@ -1,4 +1,5 @@
 import type { ReactNode, RefObject } from "react";
+import { readingOn, subscribeReadingOn } from "../../lib/read-on";
 import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDown } from "lucide-react";
 import type { UIMessage } from "ai";
@@ -89,6 +90,7 @@ export function MessageList({
 }: MessageListProps) {
   const { t } = useI18n();
   const said = useSyncExternalStore(subscribeWaitingSteer, waitingSteer);
+  const reading = useSyncExternalStore(subscribeReadingOn, readingOn) !== null;
 
   // Which conversation is shown, and whether all of it is drawn yet: decided
   // when a conversation first appears (its first turn's id), so one that grows
@@ -239,14 +241,21 @@ export function MessageList({
               ))}
             {agentBusy && !inFlight && (
               <div className="message assistant message-in-progress" aria-live="polite">
-                <p className="agent-generating-line message-inline-progress">
-                  <span className="typing-dots" aria-hidden>
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                  {activity ?? t("agent.thinking")}
-                </p>
+                {reading ? (
+                  <div className="tool-fold tool-fold-summary">
+                    <span className="tool-dot running" aria-hidden />
+                    <span className="tool-fold-label">{activity}</span>
+                  </div>
+                ) : (
+                  <p className="agent-generating-line message-inline-progress">
+                    <span className="typing-dots" aria-hidden>
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                    {activity ?? t("agent.thinking")}
+                  </p>
+                )}
               </div>
             )}
           </>

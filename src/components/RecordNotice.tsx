@@ -78,7 +78,7 @@ export function RecordNotice({ path, found, take, decline }: RecordNoticeProps) 
   const has = (["marks", "findings", "questions"] as const).filter((kind) => found[kind] > 0);
   const takeIt = () => void during(async () => (await take().catch(() => false)) || showToast(t("recordNotice.later"), "error"));
   const leaveIt = () => void during(decline);
-  if (found.kind === "replaced") {
+  if (found.kind !== "lost") {
     const what = list(has.map((kind) => t(kind === "questions" ? "recordNotice.chats" : `recordNotice.${kind}`)));
     return (
       <Line

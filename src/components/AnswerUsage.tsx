@@ -74,12 +74,23 @@ export function AnswerUsage({
           {t("agent.retry")}
         </Button>
       )}
-      {notes && metadata.coverage && <span className="message-usage-note">{t("agent.readSome", { read: metadata.coverage.read, total: metadata.coverage.of })}</span>}
-      {/* Once it was asked to read them all, these are as many as it can. */}
+      {notes && metadata.coverage && (
+        <span className="message-usage-note">
+          {metadata.coverage.read >= metadata.coverage.of
+            ? t("agent.readWhole", { total: metadata.coverage.of })
+            : t("agent.readSome", { read: metadata.coverage.read, total: metadata.coverage.of })}
+          {/* Found before it was stopped, and not in the answer above. */}
+          {metadata.readOn?.found && ` · ${t("agent.readingFound", { count: metadata.readOn.found.length })}`}
+        </span>
+      )}
+      {/* Once it was asked to read them all, and there is no more it can. What it takes is said before it is asked for (62.0). */}
       {notes && metadata.coverage && !metadata.coverage.asked && onRetry && (
         <Button variant="ghost" size="sm" onClick={() => onRetry(true)}>
-          {t("agent.readAll")}
+          {t(metadata.readOn?.pages && metadata.coverage.read < metadata.coverage.of ? "agent.readOn" : "agent.readAll")}
         </Button>
+      )}
+      {notes && metadata.coverage && !metadata.coverage.asked && onRetry && !!metadata.readOn?.tokens && (
+        <span>{t("agent.readCost", { tokens: metadata.readOn.tokens.toLocaleString(locale ?? undefined, { notation: "compact", maximumSignificantDigits: 2 }).replace(/(\d)(\p{Script=Han})/u, "$1 $2") })}</span>
       )}
       {notes && ignored.map((line) => {
         // Stored as "feature — what the provider said".
