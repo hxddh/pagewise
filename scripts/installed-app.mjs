@@ -15,7 +15,7 @@
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { inflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 
 /** Magenta. Matched loosely: a screenshot is in the display's colour space, not sRGB. */
 const isMark = (r, g, b) => r > 170 && g < 90 && b > 90 && b < 230 && r - g > 110;
@@ -23,14 +23,17 @@ const isMark = (r, g, b) => r > 170 && g < 90 && b > 90 && b < 230 && r - g > 11
 const MIN_SHARE = 0.02;
 
 /** `marked`: with a highlight over its heading, as "PDF with evidence" writes one (`annotate.rs`), for `installed-journey.mjs` (60.0). */
-export function fixturePdf({ marked = false } = {}) {
-  const content = "0.85 0.05 0.60 rg 72 72 468 560 re f 0 g BT /F1 28 Tf 72 690 Td (PageWise installed-app check) Tj ET";
+export function fixturePdf({ marked = false, title = "PageWise installed-app check" } = {}) {
+  // The colour is a picture's (61.0): filled by the page itself it was drawn where pictures were not, and 60.0.0 passed; a small one it drew too.
+  const picture = deflateSync(Buffer.alloc(400 * 480 * 3, Buffer.from([217, 13, 153]))).toString("hex");
+  const content = `q 468 0 0 560 72 72 cm /Im Do Q BT /F1 28 Tf 72 690 Td (${title}) Tj ET`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >>${marked ? " /Annots [6 0 R]" : ""} >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im 6 0 R >> >>${marked ? " /Annots [7 0 R]" : ""} >>`,
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /XObject /Subtype /Image /Width 400 /Height 480 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /FlateDecode] /Length ${picture.length + 1} >>\nstream\n${picture}>\nendstream`,
     ...(marked
       ? ["<< /Type /Annot /Subtype /Highlight /Rect [72 684 440 714] /QuadPoints [72 714 440 714 72 684 440 684] /C [1 0.82 0.2] /F 4 /P 3 0 R /NM (pagewise-m-journey) /T (Reader \\267 PageWise) /Contents (Kept) >>"]
       : []),
@@ -93,6 +96,36 @@ export function markShare({ width, height, channels, pixels }) {
   let marked = 0;
   for (let i = 0; i < pixels.length; i += channels) if (isMark(pixels[i], pixels[i + 1], pixels[i + 2])) marked++;
   return marked / (width * height);
+}
+
+/**
+ * How dark the words under the fixture's highlight are, 0 to 255; null when no highlight is on the screen (61.0).
+ * In WebKit the highlight lay over its words for many releases: black came out as 140.
+ */
+export function darkestUnderMark({ width, height, channels, pixels }) {
+  const at = (x, y) => pixels.subarray((y * width + x) * channels, (y * width + x) * channels + 3);
+  const yellow = ([r, g, b]) => r > 200 && g > 180 && b < 190 && r - b > 50;
+  // Its rows are those with a long run of yellow: an icon, or a desktop's sand, has none beside white paper's.
+  let [x0, x1, y0, y1] = [Infinity, -1, Infinity, -1];
+  for (let y = 0; y < height; y++) {
+    let [first, last, count] = [-1, -1, 0];
+    let best = [0, -1, -1];
+    // Letters part it; the mark's dot in the margin, far off on the same line, is no part of it.
+    for (let x = 0; x < width; x++) {
+      if (!yellow(at(x, y))) continue;
+      if (first < 0 || x - last > width * 0.06) [first, count] = [x, 0];
+      last = x;
+      if (++count > best[0]) best = [count, first, last];
+    }
+    [count, first, last] = best;
+    if (count < width * 0.1) continue;
+    [x0, x1, y0, y1] = [Math.min(x0, first), Math.max(x1, last), Math.min(y0, y), Math.max(y1, y)];
+  }
+  if (x1 < 0) return null;
+  const inset = Math.round((x1 - x0) * 0.1);
+  let darkest = 255;
+  for (let y = y0; y <= y1; y++) for (let x = x0 + inset; x <= x1 - inset; x++) darkest = Math.min(darkest, Math.max(...at(x, y)));
+  return darkest;
 }
 
 /**

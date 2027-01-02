@@ -903,6 +903,8 @@ function PreviewPaneInner({
   const pageTextLen = pageTextLenAsOf(doc.path, indexPage, doc.pages, indexState);
 
   useEffect(() => {
+    // Its words are still being read (61.0): every text PDF started the recognition engine here, a gigabyte kept until quit.
+    if (doc.extracting) return;
     if (pageHasIndexableText(doc.path, indexPage, doc.pages)) return;
     const state = getPageIndexState(doc.path, indexPage);
     if (state?.status === "indexing") return;
@@ -911,7 +913,7 @@ function PreviewPaneInner({
       return;
     }
     indexPageInBackground(doc.path, indexPage);
-  }, [doc.path, doc.kind, indexPage, pageTextLen]);
+  }, [doc.path, doc.kind, doc.extracting, indexPage, pageTextLen]);
 
   const transientRetryRef = useRef(0);
 

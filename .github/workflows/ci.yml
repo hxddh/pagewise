@@ -171,6 +171,27 @@ jobs:
           PAGEWISE_OCR_ASSETS: ${{ github.workspace }}/src-tauri/resources/ocr
         run: cargo test --locked
 
+      # The app itself in WebKit (61.0): the other interface checks run in Chromium, which neither macOS nor Linux
+      # shows it in. 60.0.0 passed them all with pictures blank, highlights over their words and the answer on the page.
+      - name: Build the app
+        run: |
+          npm ci
+          npm run build
+          cd src-tauri && cargo build --locked --features tauri/custom-protocol
+
+      - name: Open it and look (Linux)
+        run: |
+          sudo apt-get install -y -qq webkit2gtk-driver xvfb imagemagick dbus-x11
+          dbus-run-session -- node scripts/real-app.mjs src-tauri/target/debug/pagewise shots
+
+      - name: Keep the screenshots (Linux)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-linux
+          path: shots/
+          if-no-files-found: ignore
+
   # The Rust tests on the two platforms the job above never builds (39.0).
   #
   # Until 39.0 the keychain (Windows Credential Manager), the macOS file vault,

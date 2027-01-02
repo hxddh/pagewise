@@ -105,6 +105,7 @@ body
 td > .cite:first-child::before
 .cite:hover
 .cite-tail
+.cite-tail::before
 .cite-pending
 .cite.cite-absent
 .cite.cite-absent:hover

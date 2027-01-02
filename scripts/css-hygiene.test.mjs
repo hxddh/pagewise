@@ -401,7 +401,9 @@ describe("CSS hygiene", () => {
   it("gives each pseudo-element of a citation chip one job (55.0)", () => {
     // The click area took `::after` in 54, and the "?" of a doubtful chip, which is there too, was drawn over its number.
     const css = withoutComments(readFileSync(join(ROOT, "src/styles/app/04-chat.css"), "utf8"));
-    const rules = [...css.matchAll(/([^{}]*\.cite[\w.:-]*)::(before|after)\s*\{([^}]*)\}/g)];
+    const rules = [...css.matchAll(/([^{}]*\.cite[\w.:-]*)::(before|after)\s*\{([^}]*)\}/g)]
+      // The box around a chip and its full stop has its own (61.0).
+      .filter((m) => !/\.cite-tail$/.test(m[1].trim()));
     const areas = rules.filter((m) => /inset:|\bleft:/.test(m[3])).map((m) => m[2]);
     const words = rules.filter((m) => /content: "[^"]+"/.test(m[3])).map((m) => m[2]);
     expect(areas.length).toBeGreaterThan(0);

@@ -819,3 +819,26 @@ fn an_open_pdf_is_read_on_after_its_file_is_renamed() {
     assert!(ensure_open(&allowed, path).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+// ---- an idle engine is given back (61.0) -----------------------------------
+
+#[test]
+fn an_idle_engine_is_dropped_and_loads_again_for_the_next_page() {
+    let cell: OcrEngineCell<FakeEngine> = OcrEngineCell::default();
+    let loads = AtomicUsize::new(0);
+    let load = || Ok(FakeEngine(loads.fetch_add(1, Ordering::SeqCst)));
+    assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(0));
+    // One waiter for all uses, until the engine has gone.
+    assert!(cell.note_use());
+    assert!(!cell.note_use());
+    assert!(!cell.drop_if_idle(Duration::from_secs(60)));
+    assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(0));
+    // At work, it is not idle, however long the page takes.
+    let _ = with_ocr_engine(&cell, None, load, |_| {
+        assert!(!cell.drop_if_idle(Duration::ZERO));
+        Ok(())
+    });
+    assert!(cell.drop_if_idle(Duration::ZERO));
+    assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(1));
+    assert!(cell.note_use());
+}

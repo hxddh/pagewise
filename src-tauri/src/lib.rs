@@ -507,7 +507,12 @@ struct OcrEngineCell<E> {
     slot: std::sync::Mutex<Option<E>>,
     failure: std::sync::Mutex<Option<LoadFailure>>,
     backoff: std::time::Duration,
+    /// When it last finished a page, and whether a thread waits to drop it once idle.
+    used: std::sync::Mutex<(std::time::Instant, bool)>,
 }
+
+/// The engine keeps about a gigabyte (61.0); a reader who goes on reading has it back after this long.
+const OCR_IDLE: std::time::Duration = std::time::Duration::from_secs(120);
 
 #[derive(Clone)]
 struct LoadFailure {
@@ -531,7 +536,29 @@ impl<E> OcrEngineCell<E> {
             slot: std::sync::Mutex::new(None),
             failure: std::sync::Mutex::new(None),
             backoff,
+            used: std::sync::Mutex::new((std::time::Instant::now(), false)),
         }
+    }
+
+    /// Notes a use; true when nobody is waiting yet to drop the engine, and the caller should.
+    fn note_use(&self) -> bool {
+        let mut used = self.used.lock().unwrap_or_else(|p| p.into_inner());
+        used.0 = std::time::Instant::now();
+        !std::mem::replace(&mut used.1, true)
+    }
+
+    /// Drops an engine unused for `idle`. True once there is nothing left to wait for. One at work is not idle.
+    fn drop_if_idle(&self, idle: std::time::Duration) -> bool {
+        let mut used = self.used.lock().unwrap_or_else(|p| p.into_inner());
+        if used.0.elapsed() < idle {
+            return false;
+        }
+        let Ok(mut slot) = self.slot.try_lock() else {
+            return false;
+        };
+        *slot = None;
+        used.1 = false;
+        true
     }
 
     /// The remembered load failure, while it still stands for these assets.
@@ -615,7 +642,28 @@ fn with_native_ocr<T>(
     if state.engine.recent_failure(assets.as_deref()).is_some() {
         *state.revision.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
+    if state.engine.note_use() {
+        let engine = Arc::clone(&state.engine);
+        std::thread::spawn(move || {
+            while !engine.drop_if_idle(OCR_IDLE) {
+                std::thread::sleep(OCR_IDLE / 4);
+            }
+            give_back_memory();
+        });
+    }
     result
+}
+
+/// glibc keeps freed memory for itself unless asked.
+fn give_back_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // SAFETY: takes no pointer, and may be called from any thread.
+        unsafe { malloc_trim(0) };
+    }
 }
 
 /// `with_ocr_engine` behind the interactive queue: an interactive request

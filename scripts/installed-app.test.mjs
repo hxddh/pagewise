@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { decodePng, fixturePdf, launchTimes, lightsTilt, markShare } from "./installed-app.mjs";
+import { darkestUnderMark, decodePng, fixturePdf, launchTimes, lightsTilt, markShare } from "./installed-app.mjs";
 
 const chunk = (type, body) => {
   const out = Buffer.alloc(body.length + 12);
@@ -68,11 +68,29 @@ describe("the installed-app check (48.0)", () => {
     expect(lightsTilt(decodePng(png(120, 95, () => [246, 246, 246])))).toBeNull();
   });
 
+  it("says how dark the words under the highlight are, the margin's dot and the word it stops short of left out (61.0)", () => {
+    const shot = (ink) =>
+      darkestUnderMark(
+        decodePng(
+          png(200, 30, (x, y) => {
+            if (y < 8 || y > 20) return [255, 255, 255];
+            if (x > 180 && x < 185) return [255, 176, 0];
+            if (x > 101 && x < 105) return [0, 0, 0];
+            if (x < 20 || x > 100) return [255, 255, 255];
+            return x % 5 === 0 ? ink : [255, 232, 156];
+          }),
+        ),
+      );
+    expect(shot([0, 0, 0])).toBe(0);
+    expect(shot([140, 117, 41])).toBe(140);
+    expect(darkestUnderMark(decodePng(png(200, 30, () => [255, 255, 255])))).toBeNull();
+  });
+
   it("writes a PDF whose cross-reference table points at its objects", () => {
     const pdf = fixturePdf().toString("latin1");
     const offsets = [...pdf.matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
     offsets.forEach((o, i) => expect(pdf.slice(o, o + 7)).toBe(`${i + 1} 0 obj`));
-    expect(Number(pdf.match(/startxref\n(\d+)/)[1])).toBe(pdf.indexOf("xref\n0 6"));
+    expect(Number(pdf.match(/startxref\n(\d+)/)[1])).toBe(pdf.indexOf("xref\n0 7"));
   });
 });
 
