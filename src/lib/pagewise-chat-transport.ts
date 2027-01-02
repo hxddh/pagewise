@@ -15,7 +15,8 @@ import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
 import { NO_HISTORY, runActions, runHistory, type RunHistory } from "./run-actions";
-import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, openingPages } from "./run-metadata";
+import type { Swept } from "./read-sweep";
+import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, noteReadOn, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -133,6 +134,14 @@ export class PagewiseChatTransport<
     try {
       consumeRunTimedOut();
       setAgentRunAbortSignal(abortSignal);
+      const history = runHistory(validatedMessages);
+      const asked = runtimeContext.messageContext;
+      let swept: Swept | undefined;
+      if (asked?.readAll) {
+        const { sweepDocument } = await import("./read-sweep");
+        swept = await sweepDocument(asked.path, asked.totalPages, history.before ? `${history.before}\n${history.question}` : history.question, asked.readAll, abortSignal);
+        asked.swept = swept.hint;
+      }
       result = await agent.stream({
         prompt: modelMessages,
         abortSignal,
@@ -144,7 +153,7 @@ export class PagewiseChatTransport<
         // this before it decides whether the run goes on.
         onStepEnd: chainStepEnd(
           tracker.onStepEnd,
-          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, { ...runHistory(validatedMessages), readAll: runtimeContext.messageContext?.readAll }),
+          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, { ...history, swept, readBefore: [...history.readBefore, ...(swept?.pages ?? [])] }),
         ),
         // A deadline and the Stop button both abort the run; only the reason
         // tells them apart. See `noteRunTimedOut` (also wired in `createDocAgent`
@@ -252,7 +261,8 @@ export function checkCitationsOnce(
   let inVain = false;
   noteNotDone([]);
   noteClosestPassage(null);
-  noteCoverage(null);
+  noteCoverage(asked.swept?.kept.coverage ?? null);
+  noteReadOn(asked.swept?.kept.readOn ?? null);
   /** The quotes of an answer, put right or sent back to be: the answer as it then stands, or null where its step has had its say. */
   const checked = async (path: string, written: string): Promise<string | null> => {
     const { docCache } = await import("./doc-cache");
@@ -292,14 +302,21 @@ export function checkCitationsOnce(
       const { closestPassage } = await import("./closest-passage");
       noteClosestPassage(actions.topic() ? closestPassage(docCache.getPages(path), actions.topic(), answer) : null);
     }
-    if (denies) {
+    // All of it was read first: how much that was is known, whatever the answer says (62.0).
+    if (denies && !asked.swept) {
       const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
       // A blank page has nothing to read: one that was looked at and had no words, not a scan still to be recognised.
       const [{ cachedOcrPage }, { MIN_INDEX_CHARS }] = await Promise.all([import("./ocr/ocr-service"), import("./page-text-merge")]);
       const looked = (page: number) => (cachedOcrPage(path, page)?.text.trim().length ?? Infinity) < MIN_INDEX_CHARS;
       const blank = docCache.getPages(path).filter((p) => !p.text.trim() && !seen.has(p.page) && looked(p.page)).length;
-      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages, ...(asked.readAll ? { asked: true } : {}) } : null);
-    } else noteCoverage(null);
+      const some = seen.size + blank < totalPages;
+      noteCoverage(some ? { read: seen.size, of: totalPages } : null);
+      if (some) {
+        const { tokensToRead } = await import("./read-sweep");
+        // What was read for another question was not read for this one.
+        noteReadOn({ tokens: tokensToRead(path, totalPages, new Set([...openingPages(), ...read]), question) });
+      }
+    } else if (!asked.swept) noteCoverage(null);
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
       if (abortSignal?.aborted || citationsRepaired) return null;

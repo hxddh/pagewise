@@ -15,6 +15,7 @@ import { compressPageRanges } from "./page-ranges";
 import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
 import { cachedOcrPage } from "./ocr/ocr-service";
 import { escapeTagLookalikes } from "./prompt-fence";
+import type { ReadSoFar } from "./read-on";
 import { readingSection } from "./reading-section";
 
 export interface AgentMessageContext {
@@ -27,8 +28,10 @@ export interface AgentMessageContext {
   selection?: ActiveReaderSelection | null;
   /** The heading the reader is under, as the header shows it: "this section" is that one (58.0). */
   section?: string;
-  /** Asked again because the answer had read only some of the pages (61.0). */
-  readAll?: boolean;
+  /** Asked again because the answer had read only some of the pages (61.0): what it had read of them. */
+  readAll?: ReadSoFar;
+  /** What reading the rest of them came to, for the model (62.0). */
+  swept?: string;
 }
 
 /**
@@ -211,10 +214,7 @@ export function buildViewContextInstructions(
       out += `\nThe user currently has this passage highlighted on page ${activeSel.page}: "${snippet}".`;
     }
   }
-  if (ctx.readAll) {
-    out += "\nThe reader asks this again because the last answer had read only some of the pages: read every page, several at a time, before you answer.";
-  }
-  return out;
+  return ctx.swept ? out + ctx.swept : out;
 }
 
 const MAX_DOC_MAP_CHARS = 1_200;

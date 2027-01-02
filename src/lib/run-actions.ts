@@ -1,3 +1,4 @@
+import type { Swept } from "./read-sweep";
 import type { UIMessage } from "ai";
 import { claimedActions, DONE_AS, doneBy, INVERSE, mayAskFor, stillAsked, triedBy, type AskedAction, type Named } from "./asked-action";
 import { taskInText } from "./asked-task";
@@ -32,8 +33,8 @@ export interface RunHistory {
   doneAbout?: string;
   /** Every page read in the conversation so far, with those its answers were given to open with. */
   readBefore: readonly number[];
-  /** The reader asked for all of the pages to be read. */
-  readAll?: boolean;
+  /** All of the pages were read for it before it was asked (62.0): what that came to. */
+  swept?: Swept;
 }
 
 export const NO_HISTORY: RunHistory = { question: "", resumed: [], doneBefore: new Set(), readBefore: [] };

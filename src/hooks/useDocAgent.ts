@@ -11,6 +11,8 @@ import { splitQuote, withQuote } from "../lib/quoted-draft";
 import { carriesPassage, cutQuote } from "../lib/quote-cut";
 import { clearRunReaderSelection, setRunReaderSelection } from "../lib/active-selection";
 import type { createDocAgent } from "../lib/agent";
+import { docCache } from "../lib/doc-cache";
+import { noteStoppedAt, readSoFar, readingOn, readingOnLine, subscribeReadingOn, takeStoppedAt } from "../lib/read-on";
 import { liveActivity } from "../lib/tool-steps-summary";
 import { modelWait, modelWaitLine, subscribeModelWait } from "../lib/model-wait";
 import { formatAgentError, isRefusedRequest } from "../lib/llm-errors";
@@ -478,6 +480,10 @@ export function useDocAgent(chatId: string | null = null) {
     (before: PageWiseUIMessage[], failed: boolean): boolean => {
       if (pruneChatIdRef.current !== resolvedChatId) return false;
       let restored = false;
+      // How far the reading of all the pages got goes with the answer that is left (62.0).
+      const at = takeStoppedAt();
+      const withReading = (list: PageWiseUIMessage[]) =>
+        at && list.at(-1)?.role === "assistant" ? [...list.slice(0, -1), { ...list.at(-1)!, metadata: { ...getPageWiseMetadata(list.at(-1)!), ...at } }] : list;
       chat.setMessages((prev) => {
         const last = prev[prev.length - 1];
         const answered =
@@ -485,7 +491,7 @@ export function useDocAgent(chatId: string | null = null) {
           !before.some((m) => m.id === last.id) &&
           last.parts.some((p) => p.type === "text" && p.text.trim() !== "");
         restored = failed || !answered;
-        return restored ? before : prev;
+        return withReading(restored ? before : prev);
       });
       if (restored) putBackAtRef.current = Date.now();
       return restored;
@@ -511,7 +517,7 @@ export function useDocAgent(chatId: string | null = null) {
         viewingPage: opts.viewingPage,
         totalPages: opts.totalPages,
         userText: text,
-        ...(opts.readAll ? { readAll: true } : {}),
+        ...(opts.readAll ? { readAll: readSoFar(before?.at(-1), docCache.get(opts.path)?.identity) } : {}),
       };
       // Asked again: about the words it was first asked about, unless others are selected now (52.0).
       const first = messageId ? (before ?? messagesRef.current).find((m) => m.id === messageId) : undefined;
@@ -544,6 +550,7 @@ export function useDocAgent(chatId: string | null = null) {
         timedOutRef.current = false;
         streamErrorRef.current = null;
         stoppedRef.current = false;
+        noteStoppedAt(null);
         replacingRef.current = before !== undefined;
         opts.onAsked?.();
         // `sendMessage` reports a failure through the chat's error, not by throwing.
@@ -706,7 +713,8 @@ export function useDocAgent(chatId: string | null = null) {
     const timer = window.setInterval(() => tick((n) => n + 1), 1000);
     return () => window.clearInterval(timer);
   }, [wait, busy]);
-  const waitLine = busy ? modelWaitLine(wait, Date.now(), t) : null;
+  const reading = useSyncExternalStore(subscribeReadingOn, readingOn);
+  const waitLine = busy ? (reading ? readingOnLine(reading, t) : modelWaitLine(wait, Date.now(), t)) : null;
 
   // The step in flight, read from the answer being written: the one record of a run's work (v33).
   const progress = useMemo(() => {
