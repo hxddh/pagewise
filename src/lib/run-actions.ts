@@ -7,6 +7,7 @@ import { activeFindings, readerOwns } from "./finding-store";
 import { getMarks } from "./mark-store";
 import type { PageWiseMessageMetadata } from "./message-metadata";
 import { collectVisitedPages } from "./read-pages";
+import { tokenize } from "./ranked-search";
 import { getToolName, isToolUIPart } from "./tool-part";
 
 const textOf = (parts: ReadonlyArray<{ type: string }>) => parts.map((p) => (p.type === "text" ? (p as { text?: string }).text ?? "" : "")).join(" ").trim();
@@ -27,6 +28,8 @@ export interface RunHistory {
   resumed: UIMessage["parts"];
   /** What was done for the questions before, and not undone since. */
   doneBefore: ReadonlySet<AskedAction>;
+  /** What was said where it was done. */
+  doneAbout?: string;
   /** Every page read in the conversation so far, with those its answers were given to open with. */
   readBefore: readonly number[];
   /** The reader asked for all of the pages to be read. */
@@ -38,20 +41,41 @@ export const NO_HISTORY: RunHistory = { question: "", resumed: [], doneBefore: n
 export function runHistory(messages: readonly UIMessage[]): RunHistory {
   const at = messages.map((m) => m.role).lastIndexOf("user");
   const doneBefore = new Set<AskedAction>();
-  for (const part of messages.slice(0, Math.max(0, at)).flatMap((m) => m.parts)) {
-    const action = doneBy(resultOf(part));
-    if (!action) continue;
-    // Marked, and then taken back: it is not marked.
-    if (INVERSE[action]) doneBefore.delete(INVERSE[action]);
-    doneBefore.add(action);
-  }
+  const about: string[] = [];
+  messages.slice(0, Math.max(0, at)).forEach((m, i) => {
+    for (const part of m.parts) {
+      const action = doneBy(resultOf(part));
+      if (!action) continue;
+      // Marked, and then taken back: it is not marked.
+      if (INVERSE[action]) doneBefore.delete(INVERSE[action]);
+      doneBefore.add(action);
+      about.push(textOf(messages[i - 1]?.parts ?? []), textOf(m.parts));
+    }
+  });
   return {
     question: at < 0 ? "" : textOf(messages[at]!.parts),
     before: messages.slice(0, Math.max(0, at)).filter((m) => m.role === "user").map((m) => textOf(m.parts)).filter((said) => hasContentWords(said) && inContext(said, "-") === said).at(-1),
     resumed: messages.slice(at + 1).flatMap((m) => m.parts),
     doneBefore,
+    doneAbout: about.join("\n"),
     readBefore: messages.flatMap((m) => [...collectVisitedPages(m.parts), ...((m.metadata as PageWiseMessageMetadata | undefined)?.openingPages ?? [])]),
   };
+}
+
+/** Said of a time before, or with the verb alone. */
+const EARLIER = /\b(?:already|earlier|before|previous(?:ly)?)\b|之前|此前|先前|早前|刚才|上次|原先|前面|[出注记录亮]过/i;
+const DEED = /\b(?:highlight|mark|record|not)(?:s|ed|ing)?\b|\b(?:have|has|been|now|also|you|requested|asked|down|added|it|them|this|these|that|those|as|your)\b|标[出注记]|高亮|记录|已经?|为您|为你|帮您|帮你|全部|现在|[我您你]/gi;
+
+/**
+ * Whether what was done before is what `said` speaks of (62.0): one old mark bore out every later "I have highlighted
+ * it". It is, unless the sentence names something, in the same script, that neither the old ones nor what was said of them do.
+ */
+function speaksOf(said: string, old: string): boolean {
+  const han = (words: string) => /\p{Script=Han}/u.test(words);
+  const named = tokenize(said.replace(DEED, " ")).filter((word) => !han(word) || word.length > 1);
+  if (EARLIER.test(said) || named.length === 0 || han(said) !== han(old)) return true;
+  const known = new Set(tokenize(old));
+  return named.some((word) => known.has(word));
 }
 
 /** What the reader said in `words`: a checklist or a memo is the app's own wording, and only what was added to it is theirs (60.0). */
@@ -64,7 +88,7 @@ function readersOwn(words: string): string {
  * What a run has done, and what it says it did and has not (58.0): by the tools' results, this run's and the resumed
  * answer's, and by the marks and the record. Whether the reader asked for it, the model is asked (60.0).
  */
-export function runActions(path: string | null, { question, before = "", resumed, doneBefore }: RunHistory) {
+export function runActions(path: string | null, { question, before = "", resumed, doneBefore, doneAbout = "" }: RunHistory) {
   const done = new Set<AskedAction>();
   const read = new Set<number>(collectVisitedPages(resumed));
   /** What the reader said last, and since then: whether anything was done, and what was tried and came to nothing. */
@@ -100,12 +124,16 @@ export function runActions(path: string | null, { question, before = "", resumed
   const marks = () => (path ? getMarks(path) : []);
   const entries = () => (path ? activeFindings(path) : []);
   /** Said to have been done, and not so. */
-  const untrue = (action: AskedAction) => {
-    if (done.has(action) || doneBefore.has(action)) return false;
-    if (action === "mark") return !marks().some((m) => m.origin === "assistant");
+  const untrue = (action: AskedAction, said = "") => {
+    if (done.has(action)) return false;
+    if (action === "mark" || action === "record") {
+      const old = action === "mark" ? marks().filter((m) => m.origin === "assistant").map((m) => m.text) : entries().map((f) => f.claim);
+      return (old.length === 0 && !doneBefore.has(action)) || !speaksOf(said, [...old, doneAbout].join("\n"));
+    }
+    if (doneBefore.has(action)) return false;
     if (action === "unmark") return marks().length > 0;
     if (action === "withdraw") return entries().some((f) => !readerOwns(f) && f.origin !== "sample");
-    return action === "export" || entries().length === 0;
+    return true;
   };
   const mayAsk = () => mayAskFor(latest, { again: doneBefore.size > 0, undo: marks().length + entries().length > 0 });
   return {
@@ -123,10 +151,10 @@ export function runActions(path: string | null, { question, before = "", resumed
     /** What the reader is to be told is not done: what `written` says was, what was asked for, tried, and failed, and what was asked for by name, unless there is no such thing to do it to. */
     notDone: (written: string, nothingThere = false): AskedAction[] => [
       ...new Set([
-        ...claimedActions(written).filter(untrue),
+        ...claimedActions(written, untrue),
         ...(mayAsk().length > 0 ? failed : []),
         // Of an undoing, what is there to be undone.
-        ...(nothingThere ? [] : undone).flatMap((named): AskedAction[] => (named !== "undo" ? [named] : DONE_AS.undo.filter(untrue).slice(0, 1))),
+        ...(nothingThere ? [] : undone).flatMap((named): AskedAction[] => (named !== "undo" ? [named] : DONE_AS.undo.filter((action) => untrue(action)).slice(0, 1))),
       ]),
     ],
   };

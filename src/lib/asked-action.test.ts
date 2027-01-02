@@ -318,3 +318,20 @@ describe("words that may ask for something", () => {
   });
 });
 
+describe("what is exported is not asked for again (62.0)", () => {
+  it.each([
+    "Export the record", "Please export the record as PDF", "Save the record as PDF", "Download my notes and highlights as a PDF", "Export all the highlights", "Export highlights",
+    "导出记录", "把记录导出来", "导出全部标注", "将高亮和批注导出为PDF", "请导出我的记录和标注", "Can you export the annotations?",
+    "Export my highlighted clauses", "导出标注过的条款",
+  ])("an export alone: %s", (words) => expect(stillAsked([], words)).toEqual(["export"]));
+
+  it.each<[string, string[]]>([
+    ["Export it and highlight the fee", ["export", "mark"]], ["Highlight the fee and export it", ["export", "mark"]], ["Record this and export the record", ["export", "record"]],
+    ["标注费用条款并导出", ["export", "mark"]], ["导出后标注费用条款", ["export", "mark"]], ["记录下来再导出", ["export", "record"]], ["Mark the clause", ["mark"]],
+  ])("and what else is asked for stays: %s", (words, asked) => expect([...stillAsked([], words)].sort()).toEqual(asked));
+
+  it("a refused export refuses no record", () => {
+    expect(stillAsked(["record"], "Don't export the record")).toEqual(["record"]);
+    expect(mayAskFor("Don't export the record")).toEqual([]);
+  });
+});

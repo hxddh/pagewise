@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
   marks: [] as Array<{ id: string; page: number; text: string; origin?: string }>,
-  entries: [] as Array<{ id: string; author?: string }>,
+  entries: [] as Array<{ id: string; author?: string; claim?: string }>,
   looked: new Map<number, { text: string }>(),
 }));
 vi.mock("./mark-store", async (orig) => ({ ...(await orig<object>()), getMarks: () => store.marks }));
@@ -98,6 +98,36 @@ describe("what was done, by the results and the stores (59.0)", () => {
     const none = runOf(user("Which fee is that?"));
     await none.say("I have highlighted the fee.");
     expect([none.notes(), none.notDone()]).toEqual([[], ["mark"]]);
+  });
+
+  it("an old mark or entry does not bear out a new claim (62.0)", async () => {
+    store.marks = [mark("The fee is 5%.")];
+    store.entries = [{ id: "f1", claim: "The fee is 5%." }];
+    const before = [user("Mark the fee"), message("assistant", part("show", { marked: 1 }), "Marked."), user("Which clauses are risky?")];
+    for (const [says, not] of [
+      ["I have highlighted the termination notice for you.", ["mark"]],
+      ["The termination notice has been recorded in the record.", ["record"]],
+      ["我已为您标出解约通知。", undefined], // No word of it can be compared with English.
+      ["I have already highlighted the termination notice.", undefined],
+      ["The fee is now highlighted.", undefined],
+      ["I have highlighted it.", undefined],
+    ] as const) {
+      const run = runOf(...before);
+      await run.say(says);
+      expect(run.notDone(), says).toEqual(not);
+    }
+    store.marks = [mark("服务费为百分之五。")];
+    const zh = () => runOf(user("标出费用"), message("assistant", part("show", { marked: 1 }), "已标出。"), user("哪些条款有风险？"));
+    for (const [says, not] of [["我已为您标出解约通知。", ["mark"]], ["我之前已标出解约通知。", undefined], ["我已为您标出费用。", undefined]] as const) {
+      const run = zh();
+      await run.say(says);
+      expect(run.notDone(), says).toEqual(not);
+    }
+    // Done in this run, it is so.
+    const run = runOf(...before);
+    await run.call("show", { marked: 1 });
+    await run.say("I have highlighted the termination notice for you.");
+    expect(run.notDone()).toBeUndefined();
   });
 
   it("what was marked and then taken back is no longer marked", async () => {
