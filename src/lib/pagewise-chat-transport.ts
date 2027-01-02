@@ -248,6 +248,8 @@ export function checkCitationsOnce(
   let citedPage = false;
   /** The answer says something is not in the document: worth as much as was read of it, whatever was asked (60.0). */
   let denies = false;
+  /** The last look for something in the document found none of it. */
+  let inVain = false;
   noteNotDone([]);
   noteUndone(actions.undone());
   noteClosestPassage(null);
@@ -286,7 +288,8 @@ export function checkCitationsOnce(
     }
     // The lines that answer a correction are not the answer: what it was found for stands.
     if (!citationsRepaired && !actionNudged) {
-      denies = absencesIn(answer).length > 0;
+      // In whatever words it is said, an answer that looked, found nothing and cites nothing is one (61.0).
+      denies = absencesIn(answer).length > 0 || (inVain && !answer.includes("〔"));
       const { closestPassage } = await import("./closest-passage");
       noteClosestPassage(actions.topic() ? closestPassage(docCache.getPages(path), actions.topic(), answer) : null);
     }
@@ -314,7 +317,10 @@ export function checkCitationsOnce(
     return answer;
   };
   return async (step) => {
-    for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
+    for (const result of step.toolResults ?? []) {
+      for (const page of pagesOf(result)) read.add(page);
+      inVain = foundNothing(result);
+    }
     const heard = heardSteers();
     for (const words of heard.slice(heardOf)) {
       actions.hear(words);
@@ -400,6 +406,12 @@ function pagesOf(result: unknown): number[] {
   const { toolName, output } = (result ?? {}) as { toolName?: string; output?: { page?: number; pages?: Array<{ page?: number }> } };
   if (toolName === "look") return output?.page ? [output.page] : [];
   return toolName === "read" && Array.isArray(output?.pages) ? output.pages.flatMap((p) => p?.page ?? []) : [];
+}
+
+/** A search of the document with no hit. */
+function foundNothing(result: unknown): boolean {
+  const { toolName, output } = (result ?? {}) as { toolName?: string; output?: { hits?: unknown } };
+  return toolName === "search" && Array.isArray(output?.hits) && output.hits.length === 0;
 }
 
 /** What a `search` call looked for. */

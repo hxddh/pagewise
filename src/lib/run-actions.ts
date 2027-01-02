@@ -2,7 +2,7 @@ import type { UIMessage } from "ai";
 import { claimedActions, DONE_AS, doneBy, INVERSE, mayAskFor, stillAsked, triedBy, type AskedAction, type Named } from "./asked-action";
 import { taskInText } from "./asked-task";
 import { isAppNote } from "./citation-fixes";
-import { hasContentWords } from "./content-words";
+import { hasContentWords, inContext } from "./content-words";
 import { activeFindings, readerOwns } from "./finding-store";
 import { getMarks } from "./mark-store";
 import type { PageWiseMessageMetadata } from "./message-metadata";
@@ -21,6 +21,8 @@ const steerOf = (part: UIMessage["parts"][number]) => {
 /** What the conversation brings to a run (59.0): a retry goes on from an answer that had read and marked already, and was told it had done neither. */
 export interface RunHistory {
   question: string;
+  /** The last question before it that stands by itself (61.0). */
+  before?: string;
   /** The answer being gone on with, when this is one. */
   resumed: UIMessage["parts"];
   /** What was done for the questions before, and not undone since. */
@@ -43,6 +45,7 @@ export function runHistory(messages: readonly UIMessage[]): RunHistory {
   }
   return {
     question: at < 0 ? "" : textOf(messages[at]!.parts),
+    before: messages.slice(0, Math.max(0, at)).filter((m) => m.role === "user").map((m) => textOf(m.parts)).filter((said) => hasContentWords(said) && inContext(said, "-") === said).at(-1),
     resumed: messages.slice(at + 1).flatMap((m) => m.parts),
     doneBefore,
     readBefore: messages.flatMap((m) => [...collectVisitedPages(m.parts), ...((m.metadata as PageWiseMessageMetadata | undefined)?.openingPages ?? [])]),
@@ -59,7 +62,7 @@ function readersOwn(words: string): string {
  * What a run has done, and what it says it did and has not (58.0): by the tools' results, this run's and the resumed
  * answer's, and by the marks and the record. Whether the reader asked for it, the model is asked (60.0).
  */
-export function runActions(path: string | null, { question, resumed, doneBefore }: RunHistory) {
+export function runActions(path: string | null, { question, before = "", resumed, doneBefore }: RunHistory) {
   const done = new Set<AskedAction>();
   const read = new Set<number>(collectVisitedPages(resumed));
   /** What the reader said last, and since then: whether anything was done, and what was tried and came to nothing. */
@@ -73,7 +76,10 @@ export function runActions(path: string | null, { question, resumed, doneBefore 
   const hear = (words: string) => {
     latest = readersOwn(words);
     undone = stillAsked(undone, latest);
-    if (hasContentWords(words)) topic = words;
+    if (hasContentWords(words)) {
+      topic = inContext(words, before);
+      if (topic === words) before = words;
+    }
     acted = false;
     failed.clear();
   };

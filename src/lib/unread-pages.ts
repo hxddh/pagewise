@@ -3,7 +3,7 @@ import { extractCitations, hasNotInDocumentMark } from "./citations";
 import { READ_ON_RE } from "./citation-fixes";
 import { docCache } from "./doc-cache";
 import { compressPageRanges } from "./page-ranges";
-import { saysNotInDocument } from "./run-citation-check";
+import { absencesIn, saysNotInDocument } from "./run-citation-check";
 
 /**
  * "The document does not say" after reading one page of nine, or "let me read
@@ -12,10 +12,11 @@ import { saysNotInDocument } from "./run-citation-check";
  * question as asked, names the pages that answer it: in the evaluation's
  * documents the first three hold every page needed for 78 of 83 questions.
  *
- * Whether an answer gives up, or only says what it would read, and quotes nothing.
+ * Whether an answer gives up, or only says what it would read. One that quotes something gives up where a sentence of
+ * its own says the document has no more (61.0).
  */
 export function stopsShort(answer: string): boolean {
-  if (extractCitations(answer).some((c) => c.quote)) return false;
+  if (extractCitations(answer).some((c) => c.quote)) return absencesIn(answer).length > 0;
   return hasNotInDocumentMark(answer) || saysNotInDocument(answer) || READ_ON_RE.test(answer);
 }
 
