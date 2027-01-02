@@ -1,4 +1,5 @@
 import { invokeCmd } from "./invoke-cmd";
+import { unparked } from "./record-hold";
 import { isTauriRuntime } from "./runtime";
 
 /**
@@ -27,8 +28,14 @@ export async function fileIdentity(path: string): Promise<string> {
  * A file that cannot be read, or that Rust does not know, counts as the one it was.
  */
 export async function stillThere(path: string, identity?: string, openedAs?: string): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+  if (!isTauriRuntime() || unparked(path) !== null) return false;
   const state = await invokeCmd<string>("record_file_cmd", { path, openedAs, identity }).catch(() => "unknown");
   if (state === "away") return identity === undefined;
   return state !== "gone" && state !== "renamed" && state !== "other";
+}
+
+/** Whether there is surely no file at `path` any more, for a record that is offered to another (61.0). */
+export async function surelyGone(path: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return unparked(path) !== null || (await invokeCmd<string>("record_file_cmd", { path }).catch(() => "unknown")) === "gone";
 }

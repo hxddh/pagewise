@@ -545,6 +545,19 @@ export async function markSampleSeeded(fingerprint: string): Promise<void> {
   });
 }
 
+/** See `DocumentStore.park`. */
+export async function parkFindings(path: string, to: string, identity: string): Promise<void> {
+  await findings.park(path, to, identity);
+  listeners.notify(path);
+}
+export const adoptFindings = (from: string, path: string) =>
+  findings.adopt(from, path, async (entries) => {
+    const read = await hydrateBodies(entries);
+    if (read.missing) throw new Error("kept answers could not be read");
+    return read.findings;
+  });
+export const storedFindings = () => findings.documents();
+
 export const followFindingContent = (path: string, identity: string) => findings.follow(path, identity);
 
 /** Write pending changes now (document close, app quit). */

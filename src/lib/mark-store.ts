@@ -394,6 +394,15 @@ export async function loadMarks(path: string, identity?: string, stamp?: string)
   return marks.load(path, async () => sortMarks((await marks.locate(path, identity))?.marks ?? []));
 }
 
+/** See `DocumentStore.park`. */
+export async function parkMarks(path: string, to: string, identity: string): Promise<void> {
+  await marks.park(path, to, identity);
+  historyByPath.delete(path);
+  listeners.notify(path);
+}
+export const adoptMarks = (from: string, path: string) => marks.adopt(from, path);
+export const storedMarks = () => marks.documents();
+
 /** What is drawn until the file is read again is on the content it was opened with, and says so itself. */
 export const followMarkContent = (path: string, identity: string) => marks.follow(path, identity);
 

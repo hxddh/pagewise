@@ -4,6 +4,7 @@ import { noteStoreState, reportStoreProblem, reportWriteFailed, reportWriteSucce
 import { migrateStored, type Migration } from "./store-migrate";
 import { stillThere } from "./file-identity";
 import type { StoreRuntime } from "./json-store";
+import { recordFree } from "./record-hold";
 
 /** A file that cannot be read is tried again after this long, then half as often each time, down to the second. */
 const READ_AGAIN_MS = 2_000;
@@ -103,6 +104,16 @@ export interface DocumentStore<Doc, Entry> {
   forget(path: string): void;
   /** Write everything queued now (document close, app quit, before stats). */
   flush(): Promise<void>;
+  /**
+   * The stored record of `path` goes under `to`, as one of a document with this content, in one write; the document open
+   * as `path` is another one and begins with none (61.0). Rejects, with nothing changed, when it cannot be written.
+   */
+  park(path: string, to: string, identity: string): Promise<void>;
+  /**
+   * Put the record stored under `from` with the open document's own, in one write that also takes it from there (61.0).
+   * `read` completes the entries. False while it is not on disk; the next flush tries again.
+   */
+  adopt(from: string, path: string, read?: (entries: Entry[]) => Promise<Entry[]>): Promise<boolean>;
   /** Whether a later PageWise wrote the file: nothing of this one's may be written there. */
   newer(): Promise<boolean>;
   /** Test seam — drop all in-memory state and the store handle. */
@@ -410,6 +421,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     },
 
     async locate(path, identity) {
+      await recordFree(path);
       return runtime.withStoreLock(async () => {
         const docs = asHeld(await readDocs(), path).filter((d) => d.path !== path || !away.has(path));
         const found = docs.find((d) => d.path === path) ?? null;
@@ -439,6 +451,47 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     },
 
     copying: (path) => copies.has(path),
+
+    async park(path, to, identity) {
+      await store.flush();
+      await runtime.withStoreLock(async () => {
+        // What was added to one not read yet is the other document's.
+        const mine = unread.has(path) ? undefined : byPath.get(path);
+        if (mine && beingWritten(path)) throw new Error("not saved yet");
+        const { docs, newer } = await readStored();
+        const found = docs.find((d) => d.path === path);
+        if (newer || !found) return;
+        const before = docs.find((d) => d.path === to);
+        const ids = new Set(entriesOf(found).map((e) => e.id));
+        const entries = [...(before ? entriesOf(before).filter((e) => !ids.has(e.id)) : []), ...entriesOf(found)];
+        await writeDocs([...docs.filter((d) => d !== found && d !== before), build(to, entries, identity)], []).catch(async (err) => {
+          // The file has it where it was: so has the store.
+          await (await runtime.store()).set(key, { version, docs });
+          known = null;
+          throw err;
+        });
+        if (!mine) return;
+        const old = new Set(mine);
+        const late = (byPath.get(path) ?? []).filter((e) => !old.has(e));
+        byPath.set(path, late);
+      });
+    },
+
+    async adopt(from, path, read = async (entries) => entries) {
+      if (!store.complete(path)) return false;
+      const found = (await store.documents()).find((d) => d.path === from);
+      if (found) {
+        const entries = await read(entriesOf(found));
+        const held = new Set(byPath.get(path)?.map((e) => e.id));
+        const added = entries.filter((e) => !held.has(e.id));
+        store.replace(path, sort([...added, ...(byPath.get(path) ?? [])]));
+        leftEmpty(from);
+        forgetAfterFlush.add(from);
+        onRead(path, added);
+      }
+      await store.flush();
+      return !beingWritten(path) && !beingWritten(from);
+    },
 
     newer: () => runtime.withStoreLock(async () => (await readStored()).newer),
 

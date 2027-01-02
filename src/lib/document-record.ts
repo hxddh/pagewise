@@ -1,14 +1,37 @@
 /**
- * What is kept of one document, over the stores it is kept in: marks, record, conversation, unsent words, a running
- * checklist, and where it was left (61.0).
+ * What is kept of one document, over the stores it is kept in: marks, record, conversation, unsent words, and a running
+ * checklist (61.0). Its name and its content say whose it is. Where neither does any more, its text is asked:
+ *
+ * - another document was saved under its name: the record is parked before anything of it is read, so that none of it is
+ *   shown or sent as this document's. The reader says whether to keep it here (`takeRecord`) or to begin anew.
+ * - it was edited and moved while the app was closed: the record whose file is gone is offered (`lostRecord`), one at most,
+ *   and nothing is done without the reader.
  */
-import { followChat } from "../chat/persist";
-import { restoreChecklistTask } from "./checklist-task";
-import { loadDrafts } from "./drafts";
-import { fileIdentity } from "./file-identity";
-import { followFindingContent } from "./finding-store";
-import { followMarkContent } from "./mark-store";
+import { adoptChat, chatPaths, followChat, parkChat, questionsIn } from "../chat/persist";
+import { moveChecklistTask, restoreChecklistTask } from "./checklist-task";
+import { keptText, keptTexts, putTexts, type KeptText } from "./document-texts";
+import { draftOf, loadDrafts, moveDrafts } from "./drafts";
+import { fileIdentity, surelyGone } from "./file-identity";
+import { adoptFindings, followFindingContent, getFindings, parkFindings, storedFindings, subscribeFindings } from "./finding-store";
+import { adoptMarks, followMarkContent, getMarks, marksComplete, parkMarks, storedMarks, subscribeMarks } from "./mark-store";
+import { memoryOnly } from "./memory-only";
 import { followPlace } from "./recent-files";
+import { holdRecord, parkedName, unparked } from "./record-hold";
+import { compareText, readText, runsOf, sampleText, shareFound, surelySame, type ReadText } from "./text-sample";
+import type { LoadedDocument } from "./types";
+
+/** A record the reader is asked about. */
+export interface FoundRecord {
+  /** `replaced`: another file was saved under its name. `lost`: its file is gone, and the open one reads like it. */
+  kind: "replaced" | "lost";
+  /** Where it is kept: for `takeRecord` and `declineRecord`. */
+  from: string;
+  /** The name its file had. */
+  name: string;
+  marks: number;
+  findings: number;
+  questions: number;
+}
 
 /**
  * The open document's file was saved again: everything kept of it is found by the new content from now on, whenever the
@@ -22,4 +45,235 @@ export async function followContent(path: string, known?: string): Promise<strin
     [followMarkContent, followFindingContent, followChat, loadDrafts, restoreChecklistTask, followPlace].map(async (follow) => follow(path, identity)),
   );
   return identity;
+}
+
+const nameOf = (path: string) => (unparked(path) ?? path).split(/[/\\]/).pop() ?? path;
+type Opened = Pick<LoadedDocument, "path" | "identity" | "totalPages" | "title" | "pages">;
+
+/** Move everything kept under `from` to `to`, where nobody reads it. Each store in one write; done again, it does the rest. */
+async function park(from: string, to: string, identity: string): Promise<void> {
+  await parkChat(from, to, identity);
+  await parkMarks(from, to, identity);
+  await parkFindings(from, to, identity);
+  await moveDrafts(from, to, identity);
+  await moveChecklistTask(from, to, identity);
+}
+
+/** The same the other way: with what the open document has, once it is read. False while some of it is not on disk. */
+async function adopt(from: string, path: string, identity: string): Promise<boolean> {
+  try {
+    if (!(await adoptMarks(from, path)) || !(await adoptFindings(from, path))) return false;
+    await moveDrafts(from, path, identity);
+    await moveChecklistTask(from, path, identity);
+    await restoreChecklistTask(path, identity);
+    await adoptChat(from, path, identity);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface Checking {
+  /** The sample kept of the document that was last at this path, when this is another content. */
+  before: Promise<KeptText | undefined>;
+  done: () => void;
+}
+const checking = new Map<string, Checking>();
+const AGAIN_MS = 300;
+/** Documents open over a record that is another's and could not be parked: that one's sample stays, to be compared again. */
+const notParked = new Set<string>();
+
+/**
+ * A document is opening, or is read again. Before its stores are asked: what is kept under its name waits for
+ * `settleRecord` when the file there has other content than it had. Returns what ends the waiting when the opening
+ * failed, or was given up.
+ */
+export function checkRecord(path: string, identity: string): () => void {
+  dropCheck(path);
+  notParked.delete(path);
+  if (!identity) return () => {};
+  let done = () => {};
+  const decided = new Promise<void>((resolve) => (done = resolve));
+  const before = keptTexts().then(
+    async (texts) => {
+      // A move that was cut short: nothing of it is this document's.
+      for (const text of texts.filter((t) => t.from === path)) {
+        // It has something of its own: the move was done, and only that it was not noted.
+        if (!texts.some((t) => t.path === path)) await park(path, text.path, text.identity);
+        const { from: _from, ...rest } = text;
+        await putTexts([text.path], [rest]);
+      }
+      const kept = texts.find((t) => t.path === path);
+      return kept && kept.identity !== identity ? kept : undefined;
+    },
+  ).catch(() => undefined);
+  const check = { before, done };
+  checking.set(path, check);
+  holdRecord(path, before.then((kept) => (kept ? decided : undefined)));
+  return () => dropCheck(path, check);
+}
+
+function dropCheck(path: string, check = checking.get(path)): void {
+  check?.done();
+  if (checking.get(path) === check) checking.delete(path);
+}
+
+/**
+ * The document's text is there. True when it is another document than the one the record was kept of: that is parked.
+ * `leave`: what has to be saved as the other's first.
+ */
+export async function settleRecord(doc: Opened, leave: () => Promise<void> = async () => {}): Promise<boolean> {
+  const check = checking.get(doc.path);
+  if (!check) return false;
+  try {
+    const before = await check.before;
+    if (!before) return false;
+    const now = await readText(doc, (runs) => surelySame(before, runs));
+    if (compareText(before, now) !== "other") return false;
+    notParked.add(doc.path);
+    await leave();
+    const to = parkedName(doc.path, before.identity);
+    await putTexts([doc.path, to], [{ ...before, path: to, from: doc.path, asked: true }]);
+    const moving = () => park(doc.path, to, before.identity);
+    try {
+      await moving().catch(() => new Promise((resolve) => setTimeout(resolve, AGAIN_MS)).then(moving));
+    } catch {
+      // A disk that takes nothing: it goes on as it did before 61.0, and the next opening compares again.
+      await putTexts([doc.path, to], [before]).catch(() => {});
+      return false;
+    }
+    notParked.delete(doc.path);
+    await putTexts([to], [{ ...before, path: to, asked: true }]).catch(() => {});
+    return true;
+  } catch {
+    return false;
+  } finally {
+    dropCheck(doc.path, check);
+  }
+}
+
+/** The document open now, and its sample once something is kept of it. */
+let open: { doc: Opened; kept: boolean } | null = null;
+
+/** The document is open, and its record is read: its text is remembered as soon as anything is kept of it. */
+export function recordOpened(doc: Opened): void {
+  open = { doc, kept: false };
+  if (getMarks(doc.path).length > 0 || getFindings(doc.path).length > 0) void recordKept(doc.path);
+  else void questionsIn(doc.path).then((n) => (n > 0 ? recordKept(doc.path) : undefined), () => {});
+}
+
+/** Something was kept of the open document. */
+export async function recordKept(path: string): Promise<void> {
+  const mine = open;
+  if (mine?.doc.path !== path || mine.kept || !mine.doc.identity || memoryOnly(path) || checking.has(path) || notParked.has(path)) return;
+  mine.kept = true;
+  try {
+    const { doc } = mine;
+    const before = await keptText(path);
+    if (before?.identity === doc.identity) return;
+    const sample = await sampleText(doc);
+    // A scan that took the place of text: by the text it is known, when it is recognised.
+    if (before && sample.runs.length === 0 && before.runs.length > 0) return;
+    if (open === mine) await putTexts([path], [{ ...sample, path, identity: doc.identity!, at: Date.now() }]);
+  } catch {
+    mine.kept = false;
+  }
+}
+subscribeMarks((path) => void (getMarks(path).length > 0 && recordKept(path)));
+subscribeFindings((path) => void (getFindings(path).length > 0 && recordKept(path)));
+
+async function found(kind: FoundRecord["kind"], from: string): Promise<FoundRecord | null> {
+  const [marks, findings, questions] = await Promise.all([
+    storedMarks().then((docs) => docs.find((d) => d.path === from)?.marks.length ?? 0),
+    storedFindings().then((docs) => docs.find((d) => d.path === from)?.findings.length ?? 0),
+    questionsIn(from).catch(() => 0),
+  ]);
+  return marks + findings + questions > 0 ? { kind, from, name: nameOf(from), marks, findings, questions } : null;
+}
+
+/** The record of the document that had this one's name, while the reader has not said what it is. */
+export async function replacedRecord(path: string): Promise<FoundRecord | null> {
+  const asked = (await keptTexts()).filter((t) => t.asked && unparked(t.path) === path).sort((a, b) => b.at - a.at)[0];
+  return asked ? found("replaced", asked.path) : null;
+}
+
+/** Of a record from before 61.0 there is no sample: what was marked and quoted is looked for. */
+const MIN_QUOTED = 12;
+const QUOTED_FOUND = 0.6;
+const LIKELY = 0.6;
+const LIKELY_AT_LENGTH = 0.3;
+const SAYS_NOTHING = /^(untitled|document|scan|title|microsoft word|文档|无标题)|^.{0,5}$/i;
+
+/**
+ * The record of a document that reads like the open one and whose file is gone, when nothing is kept of the open one. To
+ * be asked once the page is on the screen: it reads the stores, and the open document's text in parts. Never done by
+ * itself: `takeRecord` after the reader said so.
+ */
+export async function lostRecord(doc: Opened): Promise<FoundRecord | null> {
+  const { path, identity } = doc;
+  const empty = async () => marksComplete(path) && getMarks(path).length === 0 && getFindings(path).length === 0 && !draftOf(path, "ask")?.trim() && (await questionsIn(path)) === 0;
+  if (!identity || memoryOnly(path) || !(await empty())) return null;
+  const [texts, marks, findings, chats] = await Promise.all([keptTexts(), storedMarks(), storedFindings(), chatPaths()]);
+  const samples = new Map(texts.map((t) => [t.path, t] as const));
+  const quotes = new Map<string, string[]>();
+  const quoted = (at: string, text: string) => void (quotes.get(at) ?? quotes.set(at, []).get(at)!).push(text);
+  for (const d of marks) for (const m of d.marks) quoted(d.path, m.text);
+  for (const d of findings) for (const f of d.findings) quoted(d.path, f.evidence);
+  const others = [...new Set([...quotes.keys(), ...chats])].filter((at) => at !== path && !samples.get(at)?.not?.includes(identity));
+  if (others.length === 0) return null;
+
+  let now: ReadText | null = null;
+  const likely: { at: string; share: number }[] = [];
+  for (const at of others) {
+    const known = samples.get(at);
+    const sample = known && known.pages > 0 ? known : undefined;
+    const runs = sample?.runs ?? [(quotes.get(at) ?? []).flatMap((text) => [...runsOf(text).runs])];
+    const count = runs.flat().length;
+    if (sample && count === 0) {
+      // Scans: nothing to read, so all that can be seen of them has to be the same.
+      now ??= await readText(doc);
+      const named = sample.title !== undefined && !SAYS_NOTHING.test(sample.title) && sample.title === now.title;
+      if (now.withText === 0 && sample.pages === now.pages && (named || nameOf(at) === nameOf(path))) likely.push({ at, share: LIKELY });
+      continue;
+    }
+    if (count < MIN_QUOTED) continue;
+    now ??= await readText(doc);
+    const share = shareFound(runs, now.runs);
+    const alike = sample !== undefined && (sample.pages === now.pages || (sample.title !== undefined && !SAYS_NOTHING.test(sample.title) && sample.title === now.title));
+    if (share >= (sample ? (alike ? LIKELY_AT_LENGTH : LIKELY) : QUOTED_FOUND)) likely.push({ at, share });
+  }
+  for (const { at } of likely.sort((a, b) => b.share - a.share)) {
+    if (!(await surelyGone(at))) continue;
+    const record = await found("lost", at);
+    if (record) return (await empty()) ? record : null;
+  }
+  return null;
+}
+
+/**
+ * The reader says it is this document's: it is put with what the open one has. Until it is written there it stays where it
+ * was. False when it could not be done; to be tried again.
+ */
+export async function takeRecord(record: FoundRecord, doc: Opened): Promise<boolean> {
+  if (!doc.identity || !(await adopt(record.from, doc.path, doc.identity))) return false;
+  await putTexts([record.from]).catch(() => {});
+  if (open?.doc.path === doc.path) open.kept = false;
+  await recordKept(doc.path);
+  return true;
+}
+
+/**
+ * The reader says it is not. It stays as it is, and comes back with its own file under any name; of this document it is
+ * not offered again.
+ */
+export async function declineRecord(record: FoundRecord, doc: Opened): Promise<void> {
+  const before = await keptText(record.from);
+  const { asked: _asked, ...text } = before ?? { path: record.from, identity: "", at: Date.now(), pages: 0, withText: 0, words: 0, runs: [] };
+  await putTexts([record.from], [{ ...text, not: [...(text.not ?? []), ...(doc.identity ? [doc.identity] : [])].slice(-20) }]);
+}
+
+export function __resetDocumentRecordForTests(): void {
+  for (const path of checking.keys()) dropCheck(path);
+  open = null;
+  notParked.clear();
 }

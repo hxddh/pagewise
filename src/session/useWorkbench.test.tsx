@@ -92,7 +92,18 @@ vi.mock("../lib/document-scope", () => ({
 }));
 const agentState = vi.hoisted(() => ({ busy: false, replacing: false }));
 const diskStamp = vi.hoisted(() => ({ value: "", identity: "" }));
-vi.mock("../lib/document-record", () => ({ followContent: vi.fn(async (_path: string, known?: string) => known ?? diskStamp.identity) }));
+const record = vi.hoisted(() => ({ another: false, found: null as unknown, take: vi.fn(async () => true), decline: vi.fn(async () => undefined) }));
+vi.mock("../lib/document-record", () => ({
+  followContent: vi.fn(async (_path: string, known?: string) => known ?? diskStamp.identity),
+  checkRecord: vi.fn(() => () => undefined),
+  settleRecord: vi.fn(async (_doc: unknown, leave?: () => Promise<void>) => (record.another && (await leave?.()), record.another)),
+  recordOpened: vi.fn(),
+  recordKept: vi.fn(async () => undefined),
+  replacedRecord: vi.fn(async () => (record.another ? record.found : null)),
+  lostRecord: vi.fn(async () => record.found),
+  takeRecord: record.take,
+  declineRecord: record.decline,
+}));
 vi.mock("../lib/file-stamp", () => ({ fileStamp: vi.fn(async () => diskStamp.value) }));
 vi.mock("../hooks/useDocAgent", async () => {
   const React = await import("react");
@@ -779,6 +790,66 @@ describe("a file saved again while an answer is written, and then renamed (61.0)
     await waitFor(() => expect(saveChatMock).toHaveBeenCalled(), { timeout: 3_000 });
     expect(saveChatMock.mock.calls.map(([, , identity]) => identity)).toEqual(saveChatMock.mock.calls.map(() => "fnv1a64:0000000000000002:100"));
     diskStamp.value = "";
+  });
+});
+
+describe("a document whose record may be another's (61.0)", () => {
+  const turn = (id: string, role: "user" | "assistant" = "user") => ({ id, role, parts: [{ type: "text", text: id }] }) as PageWiseUIMessage;
+  const found = { kind: "replaced", from: "parked", name: "a.pdf", marks: 2, findings: 0, questions: 1 };
+  const ids = (wb: Workbench) => wb.assistant.agent.messages.list.map((m) => m.id);
+  let wb!: Workbench;
+  async function openA() {
+    cleanup();
+    vi.clearAllMocks();
+    diskStamp.value = "";
+    loadDocumentMock.mockReset().mockImplementation(async (path: string) => ({ ...makeDoc(path, "a.pdf"), stamp: diskStamp.value || "stamp-a.pdf" }));
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => wb.library.openPath("/a.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+  }
+  afterEach(() => Object.assign(record, { another: false, found: null }));
+
+  it("has nothing of the conversation of the one before when the file is replaced while it is open", async () => {
+    loadChatMock.mockResolvedValue([turn("q1"), turn("a1", "assistant")]);
+    await openA();
+    await waitFor(() => expect(ids(wb)).toEqual(["q1", "a1"]));
+    loadChatMock.mockResolvedValue([]);
+    Object.assign(record, { another: true, found });
+    diskStamp.value = "stamp-a2";
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(wb.document.doc?.stamp).toBe("stamp-a2"));
+    await waitFor(() => expect(wb.record.found).toEqual(found));
+    expect(ids(wb)).toEqual([]);
+    const saves = saveChatMock.mock.calls.length;
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 700))));
+    expect(saveChatMock.mock.calls.length).toBe(saves);
+    diskStamp.value = "";
+  });
+
+  it("is given it, or not, when the reader says so", async () => {
+    loadChatMock.mockResolvedValue([]);
+    record.found = { ...found, kind: "lost" };
+    await openA();
+    await waitFor(() => expect(wb.record.found?.kind).toBe("lost"));
+    record.take.mockResolvedValueOnce(false);
+    await act(async () => expect(await wb.record.take()).toBe(false));
+    expect(wb.record.found).not.toBeNull();
+    agentState.busy = true;
+    await act(async () => expect(await wb.record.take()).toBe(false));
+    agentState.busy = false;
+    loadChatMock.mockResolvedValue([turn("q1")]);
+    await act(async () => expect(await wb.record.take()).toBe(true));
+    await waitFor(() => expect(ids(wb)).toEqual(["q1"]));
+    expect(wb.record.found).toBeNull();
+    await openA();
+    await waitFor(() => expect(wb.record.found).not.toBeNull());
+    await act(async () => wb.record.decline());
+    expect(record.decline).toHaveBeenCalledOnce();
+    expect(wb.record.found).toBeNull();
   });
 });
 

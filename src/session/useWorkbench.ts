@@ -41,6 +41,7 @@ import type { LoadProgress } from "../lib/load-progress";
 import { PreviewPane, Workspace } from "../lazy-panels";
 import { flushBeforeExit, registerExitFlush, takeTyped } from "../lib/exit-flush";
 import { readingPlaceNow } from "../lib/reading-place";
+import type { FoundRecord } from "../lib/document-record";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
 const CLOSE_FLUSH_MS = 3_000;
@@ -52,6 +53,11 @@ const AUTOSAVE_MAX_MS = 5_000;
 const exporters = () => import("./exports");
 const firstView = () => import("../lib/first-view");
 const viewer = () => import("../features/preview/usePdfViewer");
+
+function whenIdle(run: () => void): void {
+  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run, { timeout: 2_000 });
+  else window.setTimeout(run, 300);
+}
 
 export type AppPhase = "empty" | "switching" | "ready";
 
@@ -78,6 +84,11 @@ export interface Workbench {
     };
     dragging: boolean;
   };
+  /**
+   * A record the reader has to say something about, of the open document (61.0). `take`: it is this document's, and is
+   * put with what there is; false when it could not be done now. `decline`: it is not, and is kept for its own file.
+   */
+  record: { found: FoundRecord | null; take: () => Promise<boolean>; decline: () => Promise<void> };
   /** Closing the window with work that could not be saved. */
   closeUnsaved: { asking: boolean; stay: () => void; close: () => void };
   library: {
@@ -200,6 +211,8 @@ export function useWorkbench(): Workbench {
   /** Content its file has had since the open document was read (61.0): what is saved meanwhile is saved under it. */
   const newContentRef = useRef<{ path: string; identity: string } | null>(null);
   const identityNow = useCallback((doc: LoadedDocument | null) => (doc && newContentRef.current?.path === doc.path ? newContentRef.current.identity : doc?.identity), []);
+  /** A record the reader is asked about, of the document it was found for. */
+  const [foundRecord, setFoundRecord] = useState<{ path: string; found: FoundRecord } | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
   /** When a close was refused because work was not saved (v25 B-07). */
   // The window was asked to close and some work could not be saved: the reader says which (52.0).
@@ -636,6 +649,7 @@ export function useWorkbench(): Workbench {
       };
       let earlyStoresPromise: Promise<PreflightStores> | null = null;
 
+      let dropCheck = () => {};
       const open = async () => {
         try {
           const rt = await runtimePromise;
@@ -664,6 +678,7 @@ export function useWorkbench(): Workbench {
               deferAnnotations: true,
               deferScheduleIndex: true,
               onPreflight: ({ stamp, identity }) => {
+                dropCheck = rt.checkRecord(path, identity);
                 void rt.restoreChecklistTask(path, identity);
                 if (wasReload) {
                   if (identity) newContentRef.current = { path, identity };
@@ -715,9 +730,24 @@ export function useWorkbench(): Workbench {
 
           if (epochRef.current !== myEpoch) return;
 
+          // Before anything kept under this name is read: another document may have been saved there (61.0).
+          let left = false;
+          const another = await rt.settleRecord(staged, async () => {
+            if (!isSilentHotReload) return;
+            agent.run.stop();
+            await agent.run.waitForIdle();
+            window.clearTimeout(saveTimerRef.current);
+            if (messagesRef.current.length > 0) await saveChatLazily(path, messagesRef.current, identityNow(prev));
+            // From here on it is not this document's: nothing that is saved or sent may have it.
+            left = true;
+            agent.run.reset();
+            messagesRef.current = [];
+          });
+          if (epochRef.current !== myEpoch) return;
+
           let messages: PageWiseUIMessage[] = messagesToSave;
           let preloadedFindings: Awaited<ReturnType<DocumentRuntime["loadFindings"]>> | null = null;
-          if (!isSilentHotReload) {
+          if (!isSilentHotReload || another || left) {
             messages = [];
             if (earlyStoresPromise) {
               const resolved = await (earlyStoresPromise as Promise<PreflightStores>);
@@ -733,7 +763,7 @@ export function useWorkbench(): Workbench {
             }
           }
 
-          if (options?.restoreMessages) messages = options.restoreMessages;
+          if (options?.restoreMessages && !another) messages = options.restoreMessages;
           if (!isSilentHotReload) keepQuestionDrafts(path, messages.map((m) => m.id));
 
           stopIfAborted(controller.signal);
@@ -765,7 +795,7 @@ export function useWorkbench(): Workbench {
             ? rt.seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages, doc.identity).catch(() => 0)
             : Promise.resolve(0);
           void seeded.then(() => rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)));
-          if (!isSilentHotReload) {
+          if (!isSilentHotReload || another || left) {
             chatHydrateRef.current = { path: doc.path, messages };
             setChatHydrateNonce((n) => n + 1);
             setHasConversation(messages.length > 0);
@@ -786,6 +816,15 @@ export function useWorkbench(): Workbench {
           }
           if (!fastShellMounted && !wasReload) resumeOn(resumeAt);
           setPhase("ready");
+          rt.recordOpened(doc);
+          whenIdle(() => {
+            const live = () => epochRef.current === myEpoch;
+            if (!live()) return;
+            void rt
+              .replacedRecord(doc.path)
+              .then(async (found) => found ?? (live() ? rt.lostRecord(docCache.get(doc.path) ?? doc) : null))
+              .then((found) => live() && setFoundRecord(found && { path: doc.path, found }), () => {});
+          });
 
           // Start background OCR/vision sweep after first paint settles so Page 1
           // canvas + text layer never compete with background worker startup (29.0).
@@ -847,6 +886,7 @@ export function useWorkbench(): Workbench {
         }
       };
       await open().finally(() => {
+        dropCheck();
         if (epochRef.current === myEpoch) {
           setLoading(false);
           loadingRef.current = false;
@@ -1112,6 +1152,29 @@ export function useWorkbench(): Workbench {
     await (await loadDocumentRuntime()).clearChat(doc.path);
   }, [agent]);
 
+  const asked = foundRecord && foundRecord.path === document?.path ? foundRecord.found : null;
+  const takeRecord = useCallback(async () => {
+    const doc = documentRef.current;
+    if (!doc || !asked || agent.run.isBusy() || loadingRef.current) return false;
+    const rt = await loadDocumentRuntime();
+    // What was asked since the document opened goes after what is taken.
+    await flushChatNow();
+    if (documentRef.current?.path !== doc.path || !(await rt.takeRecord(asked, { ...doc, identity: identityNow(doc) }))) return false;
+    const messages = (await rt.loadChat(doc.path, identityNow(doc))) as PageWiseUIMessage[];
+    if (documentRef.current?.path !== doc.path) return true;
+    setFoundRecord(null);
+    chatHydrateRef.current = { path: doc.path, messages };
+    setChatHydrateNonce((n) => n + 1);
+    setHasConversation(messages.length > 0);
+    return true;
+  }, [agent, asked, flushChatNow, identityNow]);
+  const declineRecord = useCallback(async () => {
+    const doc = documentRef.current;
+    if (!doc || !asked) return;
+    setFoundRecord(null);
+    await (await loadDocumentRuntime()).declineRecord(asked, doc);
+  }, [asked]);
+
   const revealAction = useCallback(
     (savedPath: string) => ({
       label: t("toast.revealFile"),
@@ -1210,6 +1273,7 @@ export function useWorkbench(): Workbench {
       },
     },
     agentHost,
+    record: { found: asked, take: takeRecord, decline: declineRecord },
     closeUnsaved: {
       asking: closeUnsaved,
       stay: () => {
