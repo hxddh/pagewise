@@ -39,9 +39,26 @@ describe("the usage line under an answer", () => {
 
   it("says how much was read, and each thing not done (59.0)", () => {
     const notes = (metadata: object) => [...render(<AnswerUsage metadata={metadata} only="notes" />).container.querySelectorAll(".message-usage-note")].map((n) => n.textContent);
-    expect(notes({ model: "m", coverage: { read: 18, of: 194 }, notDone: ["unmark", "record"] })).toEqual(["agent.readSome(18,194)", "agent.notUnmarked", "agent.notRecorded"]);
+    expect(notes({ model: "m", coverage: { read: 18, of: 194 }, notDone: ["unmark", "record"] })).toEqual(["agent.notUnmarked", "agent.notRecorded", "agent.readSome(18,194)"]);
     cleanup();
     expect(notes({ model: "m" })).toEqual([]);
+  });
+
+  it("offers to do again what was not done, and to answer from all the pages (61.0)", () => {
+    const onRetry = vi.fn();
+    const buttons = (metadata: object, retry: typeof onRetry | undefined = onRetry) => {
+      cleanup();
+      return render(<AnswerUsage metadata={metadata} only="notes" onRetry={retry} />).queryAllByRole("button");
+    };
+    for (const button of buttons({ notDone: "mark", coverage: { read: 3, of: 10 } })) button.click();
+    expect(onRetry.mock.calls).toEqual([[], [true]]);
+    expect(buttons({ notDone: ["mark"] }).map((b) => b.textContent)).toEqual(["agent.retry"]);
+    // Asked for all of them, it has read what it can: the same again would end the same.
+    expect(buttons({ coverage: { read: 80, of: 300, asked: true } })).toEqual([]);
+    // Cut at its length, the run's own message has the button.
+    expect(buttons({ notDone: "mark", finishReason: "length" })).toEqual([]);
+    cleanup();
+    expect(render(<AnswerUsage metadata={{ notDone: "mark" }} only="notes" />).queryAllByRole("button")).toEqual([]);
   });
 
   it("leaves out cache reads and reasoning when there were none", () => {

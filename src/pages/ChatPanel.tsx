@@ -264,8 +264,8 @@ export const ChatPanel = memo(function ChatPanel(
 
   const record = useRecordBridge({ doc, messages: agent.messages.list });
 
-  const handleRegenerate = useCallback(() => {
-    void regenerate();
+  const handleRegenerate = useCallback((readAll?: boolean) => {
+    void regenerate(readAll);
   }, [regenerate]);
 
   const handleEdit = useCallback(

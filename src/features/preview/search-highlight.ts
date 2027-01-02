@@ -185,6 +185,22 @@ export function quoteBoxes(rects: readonly QuoteRect[], geometry: PageGeometry, 
   });
 }
 
+/** As tall as their lines are (61.0), as a selection and a mark of the same words: a run's own box has no room for what hangs below the line. */
+export function onTheirLines(boxes: readonly HighlightBox[], layer: HTMLElement | null): HighlightBox[] {
+  const page = layer?.closest(".pdf-page-slot")?.getBoundingClientRect();
+  if (!layer || !page || !(page.width > 0 && page.height > 0) || boxes.length === 0) return [...boxes];
+  const lines = [...layer.querySelectorAll("span:not(.markedContent)")]
+    .map((span) => span.getBoundingClientRect())
+    .filter((r) => r.width > r.height)
+    .map((r) => ofPage({ x: r.left - page.left, y: r.top - page.top, width: r.width, height: r.height }, page));
+  return boxes.map((box) => {
+    const middle = box.top + box.height / 2;
+    const line = lines.find((l) => l.top < middle && middle < l.top + l.height && l.left < box.left + box.width && box.left < l.left + l.width);
+    // Of another size, it is not this line: text that stands over text, or a turned one.
+    return line && line.height < box.height * 2 && box.height < line.height * 2 ? { ...box, top: line.top, height: line.height } : box;
+  });
+}
+
 /** Occurrence-level boxes for `query` on one page, numbered as the search's hits so Enter / ⌘G step to each. */
 export function highlightOccurrences(
   items: TextItemRect[],

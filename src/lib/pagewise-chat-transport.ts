@@ -144,7 +144,7 @@ export class PagewiseChatTransport<
         // this before it decides whether the run goes on.
         onStepEnd: chainStepEnd(
           tracker.onStepEnd,
-          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, runHistory(validatedMessages)),
+          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, { ...runHistory(validatedMessages), readAll: runtimeContext.messageContext?.readAll }),
         ),
         // A deadline and the Stop button both abort the run; only the reason
         // tells them apart. See `noteRunTimedOut` (also wired in `createDocAgent`
@@ -298,7 +298,7 @@ export function checkCitationsOnce(
       const [{ cachedOcrPage }, { MIN_INDEX_CHARS }] = await Promise.all([import("./ocr/ocr-service"), import("./page-text-merge")]);
       const looked = (page: number) => (cachedOcrPage(path, page)?.text.trim().length ?? Infinity) < MIN_INDEX_CHARS;
       const blank = docCache.getPages(path).filter((p) => !p.text.trim() && !seen.has(p.page) && looked(p.page)).length;
-      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages } : null);
+      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages, ...(asked.readAll ? { asked: true } : {}) } : null);
     } else noteCoverage(null);
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
@@ -351,7 +351,8 @@ export function checkCitationsOnce(
       if (actions.acted()) return;
       // The words may ask for something, and nothing was done: the model is asked, once, whether they did (58.0, 60.0).
       const nothingThere = !citedPage && !mayAsk.includes("undo") && !mayAsk.includes("export") && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
-      if (nothingThere) noteNotDone(actions.notDone(claimed, true));
+      // "I found none to mark" is the model's word for it, and the reader sees that nothing was (61.0); 〔—〕 is a statement about the document, which has been checked as one.
+      if (nothingThere) noteNotDone(actions.notDone(claimed, hasNotInDocumentMark(answer)));
       if (!nothingThere && !actionNudged && waitingSteer().length === 0) {
         actionNudged = true;
         standing = answer;

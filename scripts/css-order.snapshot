@@ -352,7 +352,7 @@ td > .cite:first-child::before
 .pdf-mark-region
 .pdf-mark-text.pdf-mark-noted
 .pdf-mark-region.pdf-mark-noted
-.pdf-mark-text:hover, .pdf-mark-text:focus-visible, .pdf-mark-text.pdf-mark-selected, .pdf-mark-text.pdf-mark-hovered
+.pdf-mark-text:is(:hover, :focus-visible, .pdf-mark-hovered):not(.pdf-mark-selected)
 .pdf-mark.pdf-mark-selected
 .pdf-mark-region:hover, .pdf-mark-region:focus-visible, .pdf-mark-region.pdf-mark-selected, .pdf-mark-region.pdf-mark-hovered
 :root[data-theme="dark"] .pdf-mark-text

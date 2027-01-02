@@ -13,6 +13,7 @@ import {
   type SetStateAction,
 } from "react";
 import type { UIMessage } from "ai";
+import { RecordNotice } from "./RecordNotice";
 import { useI18n } from "../i18n";
 import type { Workbench } from "../session/useWorkbench";
 import type { useWorkbenchOverlays } from "../hooks/useWorkbenchOverlays";
@@ -75,7 +76,7 @@ export interface WorkspaceProps {
   bindChatRef: (handle: ChatPanelHandle | null) => void;
   /** Sends a margin question, or hands it to the panel when no provider is connected. */
   submitMargin: (text: string, opts?: SendOptions) => Promise<boolean>;
-  retryMargin: () => Promise<void>;
+  retryMargin: (readAll?: boolean) => Promise<void>;
   marginFocusNonce: number;
   requestScanAll: () => void;
   openExport: () => void;
@@ -352,9 +353,9 @@ export function Workspace({
             errorMessage: agent.run.errorMessage,
             onDismissError: agent.run.clearError,
             failedQuestion,
-            onRetry: () => {
+            onRetry: (readAll?: boolean) => {
               cardForAnswer();
-              void retryMargin();
+              void retryMargin(readAll);
             },
             reply: marginReply,
             onDismissReply: marginReply
@@ -469,6 +470,7 @@ export function Workspace({
             <Suspense fallback={<PanelFallback />}>
               <PreviewPane
                 doc={doc}
+                notice={<RecordNotice found={s.record.found} take={s.record.take} decline={s.record.decline} />}
                 page={page}
                 onPageChange={s.document.setPage}
                 resume={s.document.resume}

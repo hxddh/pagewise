@@ -33,8 +33,8 @@ export function AnswerUsage({
   metadata: PageWiseMessageMetadata | undefined;
   /** One half: the line (model and tokens, in the answer's More menu) or the notes (inline). */
   only?: "line" | "notes";
-  /** Asks again, for an answer that did not reach its end (58.0). */
-  onRetry?: () => void;
+  /** Asks again, for an answer that did not reach its end or did not do what was asked (58.0, 61.0); `true` of all the pages. */
+  onRetry?: (readAll?: boolean) => void;
 }) {
   const { t, locale } = useI18n();
   if (!metadata) return null;
@@ -50,6 +50,7 @@ export function AnswerUsage({
   const ignored = metadata.unsupported ?? [];
   // One alone before 59.0.
   const notDone = [metadata.notDone ?? []].flat();
+  const again = (cut !== undefined && !RETRIED_ELSEWHERE.has(metadata.finishReason ?? "")) || (cut === undefined && notDone.length > 0);
   const line = only !== "notes" && Boolean(model || parts.length > 0);
   const notes = only !== "line" && (cut !== undefined || notDone.length > 0 || metadata.coverage !== undefined || ignored.length > 0);
   if (!line && !notes) return null;
@@ -67,13 +68,19 @@ export function AnswerUsage({
         </span>
       )}
       {notes && cut && <span className="message-usage-note">{t(cut)}</span>}
-      {notes && cut && !RETRIED_ELSEWHERE.has(metadata.finishReason ?? "") && onRetry && (
-        <Button variant="ghost" size="sm" onClick={onRetry}>
+      {notes && notDone.map((action) => <span key={action} className="message-usage-note">{t(NOT_DONE[action])}</span>)}
+      {notes && again && onRetry && (
+        <Button variant="ghost" size="sm" onClick={() => onRetry()}>
           {t("agent.retry")}
         </Button>
       )}
       {notes && metadata.coverage && <span className="message-usage-note">{t("agent.readSome", { read: metadata.coverage.read, total: metadata.coverage.of })}</span>}
-      {notes && notDone.map((action) => <span key={action} className="message-usage-note">{t(NOT_DONE[action])}</span>)}
+      {/* Once it was asked to read them all, these are as many as it can. */}
+      {notes && metadata.coverage && !metadata.coverage.asked && onRetry && (
+        <Button variant="ghost" size="sm" onClick={() => onRetry(true)}>
+          {t("agent.readAll")}
+        </Button>
+      )}
       {notes && ignored.map((line) => {
         // Stored as "feature — what the provider said".
         const [feature, ...said] = line.split(" — ");

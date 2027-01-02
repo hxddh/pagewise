@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getPageGeometry } from "../../lib/pdf";
 import type { QuoteRect } from "../../lib/types";
-import { quoteBoxes, type HighlightBox } from "./search-highlight";
+import { onTheirLines, quoteBoxes, type HighlightBox } from "./search-highlight";
 import { activeTextLayer } from "./text-layer";
 
 /** A citation the reader followed from an answer: where on the page its words are. */
@@ -40,7 +40,7 @@ export function CitationHighlight({
   useEffect(() => {
     let cancelled = false;
     void getPageGeometry(path, page).then(
-      (geometry) => !cancelled && setBoxes(quoteBoxes(rects, geometry, activeTextLayer(page))),
+      (geometry) => !cancelled && setBoxes(onTheirLines(quoteBoxes(rects, geometry, activeTextLayer(page)), activeTextLayer(page))),
       () => !cancelled && setBoxes([]),
     );
     return () => {

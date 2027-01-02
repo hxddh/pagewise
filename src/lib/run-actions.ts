@@ -29,6 +29,8 @@ export interface RunHistory {
   doneBefore: ReadonlySet<AskedAction>;
   /** Every page read in the conversation so far, with those its answers were given to open with. */
   readBefore: readonly number[];
+  /** The reader asked for all of the pages to be read. */
+  readAll?: boolean;
 }
 
 export const NO_HISTORY: RunHistory = { question: "", resumed: [], doneBefore: new Set(), readBefore: [] };

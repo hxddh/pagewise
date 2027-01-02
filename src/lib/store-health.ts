@@ -47,44 +47,12 @@ export function reportStoreUnreadable(file: string, message: string, damaged = t
  */
 export type StoreProblem = "newer";
 
-export interface StoreProblemReport {
-  file: string;
-  problem: StoreProblem;
-}
-
-/** Each (kind, file) reported. */
-const problems = new Set<string>();
-const problemListeners = new Set<(report: StoreProblemReport) => void>();
-
-/** Record that `file` held a write back. Reported once per file and kind: nothing the reader does here changes it. */
-export function reportStoreProblem(file: string, problem: StoreProblem): void {
-  const id = `${problem}:${file}`;
-  if (problems.has(id)) return;
-  problems.add(id);
-  for (const listener of problemListeners) {
-    try {
-      listener({ file, problem });
-    } catch {
-      // A misbehaving subscriber must not break a flush.
-    }
-  }
-}
-
-/** Called for each store problem reported while subscribed. */
-export function subscribeStoreProblem(
-  listener: (report: StoreProblemReport) => void,
-): () => void {
-  problemListeners.add(listener);
-  return () => {
-    problemListeners.delete(listener);
-  };
-}
-
 /** Forget a report — the file was read successfully after all. */
 export function clearStoreUnreadable(file: string): void {
   unreadable.delete(file);
+  dismissed.delete(file);
   const state = states.find((s) => s.file === file);
-  if (state?.problem === "damaged" && !state.begunAgain) dismissStoreState(file);
+  if (state?.problem === "damaged" && !state.begunAgain) forget(file);
 }
 
 /**
@@ -104,6 +72,8 @@ export interface StoreState {
 /** Replaced, never changed: `useSyncExternalStore` compares it. */
 let states: readonly StoreState[] = [];
 const stateListeners = new Set<() => void>();
+/** Read by the reader: every later read of the same file would say it again. */
+const dismissed = new Set<string>();
 
 function setStates(next: readonly StoreState[]): void {
   states = next;
@@ -111,6 +81,7 @@ function setStates(next: readonly StoreState[]): void {
 }
 
 export function noteStoreState(state: StoreState): void {
+  if (dismissed.has(state.file)) return;
   const before = states.find((s) => s.file === state.file);
   if (before && before.problem === state.problem && before.backupAt === state.backupAt && before.begunAgain === state.begunAgain) return;
   setStates([...states.filter((s) => s !== before), state]);
@@ -126,8 +97,15 @@ export function subscribeStoreStates(listener: () => void): () => void {
   return () => void stateListeners.delete(listener);
 }
 
-/** The reader has read it. A file still damaged is noted again by the next read of it. */
+/** The reader has read it. Where there is nothing to be done it is said no more, unless the file is read well and damaged again. */
 export function dismissStoreState(file: string): void {
+  const state = states.find((s) => s.file === file);
+  // One that can be put back is worth saying again.
+  if (state && (state.problem === "newer" || state.backupAt === null)) dismissed.add(file);
+  forget(file);
+}
+
+function forget(file: string): void {
   if (states.some((s) => s.file === file)) setStates(states.filter((s) => s.file !== file));
 }
 
@@ -262,8 +240,7 @@ export function __resetStoreHealthForTests(): void {
   states = [];
   stateListeners.clear();
   listeners.clear();
-  problems.clear();
-  problemListeners.clear();
+  dismissed.clear();
   failedByStore.clear();
   failedWrites = [];
   writeListeners.clear();

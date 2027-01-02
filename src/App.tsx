@@ -1,8 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ToastProvider, useToast } from "./hooks/useToast";
-import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
+import { subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
 import { BACKED_UP_STORES } from "./lib/atomic-store";
-import { restoreAndReload } from "./lib/store-restore";
 import { DRAFTS_FILE, draftOf, useAskDraft } from "./lib/drafts";
 import { PREFERENCES_FILE } from "./lib/preferences";
 import { MODELS_FILE } from "./model/store";
@@ -160,33 +159,13 @@ function AppContent() {
     () =>
       subscribeStoreUnreadable((store) =>
         // Begun again in a new file: unfinished words, and what reading makes again, of which the reader has nothing to do (60.0).
-        !(store.damaged && [DRAFTS_FILE, "index-cache.json", "section-maps.json"].includes(store.file)) && showToast(
+        // One that keeps backups is said over the page, with the way back (`RecordNotice`).
+        !(store.damaged && [DRAFTS_FILE, "index-cache.json", "section-maps.json", ...BACKED_UP_STORES].includes(store.file)) && showToast(
           // The settings are begun again by the next change (v47 review).
           store.damaged && (store.file === PREFERENCES_FILE || store.file === MODELS_FILE) ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
           "error",
-          // The marks and the record keep a last good copy (38.0): one press puts it back and reloads.
-          store.damaged && BACKED_UP_STORES.includes(store.file)
-            ? {
-                label: t("toast.storeRestore"),
-                onClick: () => {
-                  void restoreAndReload(store.file).then((outcome) => {
-                    if (outcome === "none") showToast(t("toast.storeRestoreNone", { file: store.file }), "error");
-                    if (outcome === "unsaved") showToast(t("toast.closeUnsaved"), "error");
-                  });
-                },
-              }
-            : undefined,
         ),
       ),
-    [showToast, t],
-  );
-
-  // A write a store held back on purpose: the file is a later version's.
-  // Nothing on disk is lost; what the reader just did is not saved, and that
-  // is the sentence they need (21.0).
-  useEffect(
-    () =>
-      subscribeStoreProblem(({ file }) => showToast(t("toast.storeNewer", { file }), "error")),
     [showToast, t],
   );
 

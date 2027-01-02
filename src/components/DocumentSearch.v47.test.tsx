@@ -146,7 +146,7 @@ describe("finding from where the reader is (52.0)", () => {
 
   it("lights the words as they are typed, clears the list on the first step, and goes dark with the bar", async () => {
     const { input, onJumpToPage, onLiveQuery } = await search(1, "adverse");
-    await vi.waitFor(() => expect(onLiveQuery).toHaveBeenLastCalledWith("adverse"));
+    await vi.waitFor(() => expect(onLiveQuery).toHaveBeenLastCalledWith({ query: "adverse", page: 1, matchOnPage: 0 }));
     expect(onJumpToPage).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(document.querySelector(".doc-search-results")).toBeNull();

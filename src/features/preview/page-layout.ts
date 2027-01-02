@@ -241,6 +241,13 @@ export function visibleRange(
   };
 }
 
+/** Pages either side of those drawn that have their sheet of paper already, and how many at a time: a fast scroll is ahead of the drawing (61.0). */
+const SHEETS = 16;
+export function sheetRange({ first, last }: { first: number; last: number }, count: number): { first: number; last: number } {
+  const step = (n: number, round: (v: number) => number) => round(n / (SHEETS / 2)) * (SHEETS / 2);
+  return { first: Math.max(1, step(first - SHEETS, Math.floor)), last: Math.min(count, step(last + SHEETS, Math.ceil)) };
+}
+
 /**
  * How wide the scrolled content is in a view `viewWidth` wide. Every page is centred in it.
  *

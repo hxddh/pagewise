@@ -31,7 +31,7 @@ export interface MarginAskState {
   onDismissError?: () => void;
   /** The question the error is about, and asking it again. */
   failedQuestion?: string | null;
-  onRetry?: () => void;
+  onRetry?: (readAll?: boolean) => void;
   /** The latest answer, as the model wrote it (markdown, citation markers and all). */
   reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; metadata?: PageWiseMessageMetadata; live?: boolean } | null;
   onDismissReply?: () => void;
@@ -238,7 +238,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           {(!ask.busy || onDismiss) && <div className="margin-reply-actions">
             <AnswerConcerns sentences={sentences} />
             {failed && (
-              <Button variant="secondary" size="sm" disabled={ask.busy} onClick={ask.onRetry}>
+              <Button variant="secondary" size="sm" disabled={ask.busy} onClick={() => ask.onRetry?.()}>
                 {t("agent.retry")}
               </Button>
             )}

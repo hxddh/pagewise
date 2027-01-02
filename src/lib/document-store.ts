@@ -1,6 +1,6 @@
 // Beside `json-store.ts`, not in it: nothing on the welcome screen needs it, and start-up loads that one (51.0).
 import { StoreUnreadableError, writeAnew, type StoreHandle } from "./atomic-store";
-import { noteStoreState, reportStoreProblem, reportWriteFailed, reportWriteSucceeded, type WriteKind } from "./store-health";
+import { noteStoreState, reportWriteFailed, reportWriteSucceeded, type WriteKind } from "./store-health";
 import { migrateStored, type Migration } from "./store-migrate";
 import { stillThere } from "./file-identity";
 import type { StoreRuntime } from "./json-store";
@@ -563,7 +563,6 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
         .withStoreLock(async () => {
           const { docs, newer } = await readStored();
           if (newer) {
-            reportStoreProblem(file, "newer");
             if (writeKind) reportWriteFailed(file, writeKind, { toast: false });
             throw new HeldBackError(`${file} was written by a later PageWise`);
           }

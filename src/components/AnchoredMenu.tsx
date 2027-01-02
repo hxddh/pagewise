@@ -1,5 +1,6 @@
 import { Popover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { clearAlong, wordsInRow } from "../lib/beside-words";
 import { around, CARD_EDGE, CARD_GAP, clearSpot, type ClearSpot } from "../lib/clear-spot";
 
 interface AnchoredMenuProps {
@@ -29,6 +30,15 @@ const TOOLBAR = 48;
 /** What the card stands over, or as much of it as leaves the card room in the window. */
 function wholeOf(words: () => readonly DOMRect[], card: HTMLElement) {
   const last = { rect: new DOMRect() };
+  /** How far to the side it stands, off the words of the line above (61.0): found once, and kept as the page scrolls. */
+  let aside: number | null = null;
+  const offWords = (own: ReturnType<typeof around>, from: number) => {
+    const [width, bottom] = [card.offsetWidth, from - CARD_GAP];
+    const top = bottom - card.offsetHeight;
+    const edge = window.innerWidth - CARD_EDGE - width;
+    const left = Math.max(CARD_EDGE, Math.min(edge, (own.left + own.right - width) / 2));
+    return clearAlong({ left, top, right: left + width, bottom }, own, wordsInRow(top, bottom), { left: 0, right: window.innerWidth }) - left;
+  };
   return {
     getBoundingClientRect: () => {
       const now = words();
@@ -36,7 +46,8 @@ function wholeOf(words: () => readonly DOMRect[], card: HTMLElement) {
       const { left, top, right, bottom } = around(now);
       const room = TOOLBAR + card.offsetHeight + CARD_GAP;
       const from = bottom > window.innerHeight - room ? Math.max(top, room) : top;
-      last.rect = new DOMRect(left, from, right - left, Math.max(0, bottom - from));
+      aside ??= offWords({ left, top, right, bottom }, from);
+      last.rect = new DOMRect(left + aside, from, right - left, Math.max(0, bottom - from));
       return last.rect;
     },
   };

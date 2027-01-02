@@ -43,7 +43,7 @@ export interface MessageListProps {
   onRevealed?: () => void;
   /** Regenerate is available at all (an answer exists and a handler was given). */
   canRegenerate: boolean;
-  onRegenerate: () => void;
+  onRegenerate: (readAll?: boolean) => void;
   onKeep?: (claim: string, pages: number[], source: { body: string; messageId: string }) => void;
   onKeepVerified?: (sentences: VerifiedSentence[], messageId: string) => void;
   onEdit?: (messageId: string, text: string) => Promise<boolean>;

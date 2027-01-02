@@ -180,6 +180,10 @@ describe("words that may ask for something, and nothing done (60.0)", () => {
     const { step, asked } = run("Mark the arbitration clause");
     await step({ text: "The document has no arbitration clause〔—〕." });
     expect([asked(), notDone()]).toEqual([0, undefined]);
+    // Said of the looking, and not of the document (61.0).
+    const found = run("标出所有免责条款");
+    await found.step({ text: "我没有找到可以标出的免责条款。" });
+    expect([found.asked(), notDone()]).toEqual([0, "mark"]);
   });
 
   it.each([

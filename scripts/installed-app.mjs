@@ -23,13 +23,16 @@ const isMark = (r, g, b) => r > 170 && g < 90 && b > 90 && b < 230 && r - g > 11
 const MIN_SHARE = 0.02;
 
 /** `marked`: with a highlight over its heading, as "PDF with evidence" writes one (`annotate.rs`), for `installed-journey.mjs` (60.0). */
-export function fixturePdf({ marked = false, title = "PageWise installed-app check" } = {}) {
+export function fixturePdf({ marked = false, title = "PageWise installed-app check", pictured = true, pages = 1 } = {}) {
   // The colour is a picture's (61.0): filled by the page itself it was drawn where pictures were not, and 60.0.0 passed; a small one it drew too.
   const picture = deflateSync(Buffer.alloc(400 * 480 * 3, Buffer.from([217, 13, 153]))).toString("hex");
-  const content = `q 468 0 0 560 72 72 cm /Im Do Q BT /F1 28 Tf 72 690 Td (${title}) Tj ET`;
+  const content = `${pictured ? "q 468 0 0 560 72 72 cm /Im Do Q " : ""}BT /F1 28 Tf 72 690 Td (${title}) Tj ET`;
+  // The pages after the first are the same again, behind everything else.
+  const more = Array.from({ length: pages - 1 });
+  const last = marked ? 7 : 6;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    `<< /Type /Pages /Kids [3 0 R${more.map((_, i) => ` ${last + 1 + i} 0 R`).join("")}] /Count ${pages} >>`,
     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im 6 0 R >> >>${marked ? " /Annots [7 0 R]" : ""} >>`,
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
@@ -37,6 +40,7 @@ export function fixturePdf({ marked = false, title = "PageWise installed-app che
     ...(marked
       ? ["<< /Type /Annot /Subtype /Highlight /Rect [72 684 440 714] /QuadPoints [72 714 440 714 72 684 440 684] /C [1 0.82 0.2] /F 4 /P 3 0 R /NM (pagewise-m-journey) /T (Reader \\267 PageWise) /Contents (Kept) >>"]
       : []),
+    ...more.map(() => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /Im 6 0 R >> >> >>"),
   ];
   let pdf = "%PDF-1.4\n";
   const offsets = objects.map((body, i) => {

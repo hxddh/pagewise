@@ -59,9 +59,10 @@ writeFileSync(
   }),
 );
 writeFileSync(join(data, "local-endpoints.list"), JSON.stringify([origin]));
-const [first, second] = ["first.pdf", "second.pdf"].map((name) => join(home, name));
-writeFileSync(first, fixturePdf());
-writeFileSync(second, fixturePdf({ title: "Another document, with other words" }));
+const [first, second, pictured] = ["first.pdf", "second.pdf", "pictured.pdf"].map((name) => join(home, name));
+writeFileSync(first, fixturePdf({ title: "A document of words alone", pictured: false }));
+writeFileSync(second, fixturePdf({ title: "Another document, with other words", pictured: false, pages: 400 }));
+writeFileSync(pictured, fixturePdf());
 
 const env = {
   ...process.env,
@@ -113,6 +114,11 @@ const boxOf = (selector) => {
 };
 const share = (pixels, is) => pixels.filter(is).length / pixels.length;
 
+const open = (file, title) => {
+  spawn(binary, [file], { env, stdio: "ignore" });
+  return until(title, (text) => document.querySelector(".pdf-text-layer")?.textContent.includes(text), title);
+};
+
 const failures = [];
 const check = (what, held, seen) => {
   console.log(`${held ? "ok  " : "FAIL"} ${what} (${seen})`);
@@ -122,6 +128,20 @@ const check = (what, held, seen) => {
 try {
   session = `/session/${(await ask("POST", "/session", { capabilities: { alwaysMatch: { "webkitgtk:browserOptions": { binary, args: [first] } } } })).sessionId}`;
   await until("the page's text", () => document.querySelectorAll(".pdf-text-layer span").length > 0);
+  // A text PDF needs no recognition; 60.0.0 loaded the engine, a gigabyte of it, while it was read. Before the
+  // pictures: the words inside those are recognised once nothing else is going on.
+  await open(second, "Another document");
+  await sleep(4000);
+  const loaded = readdirSync("/proc").some((pid) => {
+    try {
+      return /^\d+$/.test(pid) && readlinkSync(`/proc/${pid}/exe`) === binary && readFileSync(`/proc/${pid}/maps`, "utf8").includes("onnxruntime");
+    } catch {
+      return false;
+    }
+  });
+  check("a PDF with text does not start the recognition engine", !loaded, loaded ? "loaded" : "not loaded");
+
+  await open(pictured, "installed-app check");
   await sleep(1500);
 
   const [left, top, right, bottom] = await page(boxOf, ".pdf-page-slot");
@@ -161,19 +181,6 @@ try {
   const [answer, sheet] = [await page(boxOf, ".margin-ask-stack"), await page(boxOf, ".pdf-page-slot")];
   look("answer", answer);
   check("the margin's answer is beside the page", sheet[2] <= answer[0] + 1, `the page ends at ${Math.round(sheet[2])}, the answer begins at ${Math.round(answer[0])}`);
-
-  // A text PDF needs no recognition; 60.0.0 loaded the engine, a gigabyte of it, for the second one opened.
-  spawn(binary, [second], { env, stdio: "ignore" });
-  await until("the second document", () => document.querySelector(".pdf-text-layer")?.textContent.includes("Another document"));
-  await sleep(4000);
-  const loaded = readdirSync("/proc").some((pid) => {
-    try {
-      return /^\d+$/.test(pid) && readlinkSync(`/proc/${pid}/exe`) === binary && readFileSync(`/proc/${pid}/maps`, "utf8").includes("onnxruntime");
-    } catch {
-      return false;
-    }
-  });
-  check("a PDF with text does not start the recognition engine", !loaded, loaded ? "loaded" : "not loaded");
 } catch (error) {
   failures.push(String(error));
   console.error(error);

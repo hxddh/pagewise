@@ -27,6 +27,8 @@ export interface AgentMessageContext {
   selection?: ActiveReaderSelection | null;
   /** The heading the reader is under, as the header shows it: "this section" is that one (58.0). */
   section?: string;
+  /** Asked again because the answer had read only some of the pages (61.0). */
+  readAll?: boolean;
 }
 
 /**
@@ -208,6 +210,9 @@ export function buildViewContextInstructions(
     } else if (snippet) {
       out += `\nThe user currently has this passage highlighted on page ${activeSel.page}: "${snippet}".`;
     }
+  }
+  if (ctx.readAll) {
+    out += "\nThe reader asks this again because the last answer had read only some of the pages: read every page, several at a time, before you answer.";
   }
   return out;
 }

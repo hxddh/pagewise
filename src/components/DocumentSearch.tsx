@@ -31,11 +31,19 @@ import { isCommandKey } from "../lib/shortcut-display";
  */
 export const BACKGROUND_RESEARCH_MS = 750;
 
+/** What is being looked for, and the match the reader is on: where Enter goes first. */
+export interface LiveFind {
+  query: string;
+  page?: number;
+  /** As `SearchHit.matchOnPage`. */
+  matchOnPage: number;
+}
+
 interface DocumentSearchProps {
   /** The page being read: a new search starts from it, not from page 1 (52.0). */
   page?: number;
   /** What is being looked for while the bar is open, to be lit on the pages as it is typed; null when it is not. */
-  onLiveQuery?: (query: string | null) => void;
+  onLiveQuery?: (live: LiveFind | null) => void;
   doc: LoadedDocument;
   onJumpToPage: (page: number, query?: string, matchOnPage?: number) => void;
   onClearHighlight?: () => void;
@@ -92,14 +100,12 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
   const nearestHit = useEffectEvent((found: readonly SearchHit[]) => Math.max(0, found.findIndex((h) => h.page >= (page ?? 1))));
   const live = open && !searching && hits.length > 0 ? query.trim() : "";
   const clearLit = useEffectEvent(() => onClearHighlight?.());
-  const lightUp = useEffectEvent((q: string | null) => onLiveQuery?.(q));
+  // One letter is on every line: nothing to see until there are two, or one character of Chinese.
+  const lit = live.length > 1 || /\p{Script=Han}/u.test(live) ? live : null;
   useEffect(() => {
-    // One letter is on every line: nothing to see until there are two, or one character of Chinese.
-    const lit = live.length > 1 || /\p{Script=Han}/u.test(live) ? live : null;
-    lightUp(lit);
     noteFindQuery(doc.path, lit);
     return () => noteFindQuery(doc.path, null);
-  }, [live, doc.path]);
+  }, [lit, doc.path]);
   // The element the bar is placed in, once it is there: a ref read during render kept the compiler off.
   const [container, setContainer] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -213,6 +219,12 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
     },
     [hits],
   );
+
+  // The match the reader is on is told apart as soon as there is one (61.0), not after the first Enter.
+  const onPage = onDefinition ? definition?.page : hits[activeIndex]?.page;
+  const matchOnPage = onDefinition ? 0 : ordinalOnPage(activeIndex);
+  const lightUp = useEffectEvent((to: LiveFind | null) => onLiveQuery?.(to));
+  useEffect(() => lightUp(lit ? { query: lit, page: onPage, matchOnPage } : null), [lit, onPage, matchOnPage, doc.path]);
 
   const jumpToMatch = useCallback(
     (page: number, term: string, ord: number) => {

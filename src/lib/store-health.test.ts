@@ -1,14 +1,19 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { __resetStoreHealthForTests, reportStoreProblem, subscribeStoreProblem } from "./store-health";
+import { __resetStoreHealthForTests, clearStoreUnreadable, dismissStoreState, noteStoreState, storeStates } from "./store-health";
 
 afterEach(() => __resetStoreHealthForTests());
 
 describe("store problems", () => {
-  it("says a later version's file once", () => {
-    const seen: string[] = [];
-    subscribeStoreProblem((r) => seen.push(r.problem));
-    reportStoreProblem("marks.json", "newer");
-    reportStoreProblem("marks.json", "newer");
-    expect(seen).toEqual(["newer"]);
+  it("says a later version's file once, though every read finds it again", () => {
+    const newer = { file: "marks.json", problem: "newer" } as const;
+    noteStoreState(newer);
+    noteStoreState(newer);
+    expect(storeStates()).toEqual([newer]);
+    dismissStoreState(newer.file);
+    noteStoreState(newer);
+    expect(storeStates()).toEqual([]);
+    clearStoreUnreadable(newer.file);
+    noteStoreState(newer);
+    expect(storeStates()).toEqual([newer]);
   });
 });

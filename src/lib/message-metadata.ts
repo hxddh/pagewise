@@ -92,7 +92,7 @@ export interface PageWiseMessageMetadata {
   /** What the reader asked to have done and was not (58.0): said under the answer, whatever the answer says. */
   notDone?: AskedAction | AskedAction[];
   /** For a question about the whole document, how many of its pages were read, when not all were (59.0). */
-  coverage?: { read: number; of: number };
+  coverage?: { read: number; of: number; /** It was asked to read them all (61.0). */ asked?: boolean };
   stoppedBy?: string;
   /**
    * What the provider SDK said it changed or could not do (v36), one line each:
