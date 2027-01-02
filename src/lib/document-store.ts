@@ -85,6 +85,8 @@ export interface DocumentStore<Doc, Entry> {
   reopen(path: string): Entry[] | null;
   /** Remember the fingerprint the open document was loaded with, to write back. */
   identify(path: string, identity?: string): void;
+  /** The open document's file has other content now, and is not read again yet: its record is found by that one (61.0). */
+  follow(path: string, identity: string): void;
   /** The stored document for `path`, re-keyed when its fingerprint moved it, with what was made on this content elsewhere. */
   locate(path: string, identity?: string): Promise<Doc | null>;
   /** Whether what `locate` last found for `path` is partly another document's, still to be copied (54.0). */
@@ -398,6 +400,13 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       }
       if (identity) identityByPath.set(path, identity);
       else identityByPath.delete(path);
+    },
+
+    follow(path, identity) {
+      if (!byPath.has(path) || identityByPath.get(path) === identity) return;
+      identityByPath.set(path, identity);
+      dirty.add(path);
+      scheduleFlush();
     },
 
     async locate(path, identity) {

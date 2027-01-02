@@ -91,7 +91,8 @@ vi.mock("../lib/document-scope", () => ({
   createDocumentScope: () => ({ dispose: vi.fn() }),
 }));
 const agentState = vi.hoisted(() => ({ busy: false, replacing: false }));
-const diskStamp = vi.hoisted(() => ({ value: "" }));
+const diskStamp = vi.hoisted(() => ({ value: "", identity: "" }));
+vi.mock("../lib/document-record", () => ({ followContent: vi.fn(async (_path: string, known?: string) => known ?? diskStamp.identity) }));
 vi.mock("../lib/file-stamp", () => ({ fileStamp: vi.fn(async () => diskStamp.value) }));
 vi.mock("../hooks/useDocAgent", async () => {
   const React = await import("react");
@@ -746,6 +747,38 @@ describe("the file-changed toast (v31.2)", () => {
     await act(async () => reload.onClick());
     expect(loadDocumentMock.mock.calls.map((c) => c[0])).toEqual(loadDocumentMock.mock.calls.slice(0, opens).map((c) => c[0]));
     expect(wb.document.doc?.path).toBe("/b.pdf");
+  });
+});
+
+describe("a file saved again while an answer is written, and then renamed (61.0)", () => {
+  it("has the answer saved under its new content, though it is never read again", async () => {
+    cleanup();
+    vi.clearAllMocks();
+    diskStamp.value = "";
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    loadChatMock.mockResolvedValue([]);
+    loadDocumentMock.mockReset().mockResolvedValueOnce(docA).mockRejectedValue(new Error("the file is gone"));
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => wb.library.openPath("/a.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    agentState.busy = true;
+    Object.assign(diskStamp, { value: "stamp-a-2", identity: "fnv1a64:0000000000000002:100" });
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(showToastMock.mock.calls.some((c) => c[0] === "toast.fileChangedOnDisk")).toBe(true));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+    // Renamed: nothing can be read at this name any more.
+    diskStamp.identity = "";
+    agentState.busy = false;
+    const answer = { id: "a1", role: "assistant", parts: [{ type: "text", text: "the answer" }] } as PageWiseUIMessage;
+    await act(async () => wb.assistant.agent.messages.set([answer]));
+    await waitFor(() => expect(saveChatMock).toHaveBeenCalled(), { timeout: 3_000 });
+    expect(saveChatMock.mock.calls.map(([, , identity]) => identity)).toEqual(saveChatMock.mock.calls.map(() => "fnv1a64:0000000000000002:100"));
+    diskStamp.value = "";
   });
 });
 

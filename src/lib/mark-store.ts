@@ -394,6 +394,9 @@ export async function loadMarks(path: string, identity?: string, stamp?: string)
   return marks.load(path, async () => sortMarks((await marks.locate(path, identity))?.marks ?? []));
 }
 
+/** What is drawn until the file is read again is on the content it was opened with, and says so itself. */
+export const followMarkContent = (path: string, identity: string) => marks.follow(path, identity);
+
 /** Write pending changes now (document close, app quit, before stats). */
 export async function flushMarkStore(): Promise<void> {
   await marks.flush();

@@ -545,6 +545,8 @@ export async function markSampleSeeded(fingerprint: string): Promise<void> {
   });
 }
 
+export const followFindingContent = (path: string, identity: string) => findings.follow(path, identity);
+
 /** Write pending changes now (document close, app quit). */
 export async function flushFindingStore(): Promise<void> {
   await findings.flush();

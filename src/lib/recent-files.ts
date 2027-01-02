@@ -220,6 +220,16 @@ export async function updateRecentProgress(
   });
 }
 
+/** The document's file has other content now: its place is found by that one (61.0). */
+export async function followPlace(path: string, identity: string): Promise<void> {
+  await locked(async () => {
+    const rows = await readRecentFiles();
+    const places = await readPlaces(rows);
+    const place = places.get(path);
+    if (place && place.identity !== identity) await save(rows, places.set(path, { ...place, identity }));
+  });
+}
+
 export async function reconcileRecentFiles(
   statuses: ReadonlyMap<string, RecentPathStatus>,
 ): Promise<RecentFile[]> {

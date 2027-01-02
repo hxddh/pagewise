@@ -9,6 +9,7 @@ import { followMarks } from "../document/mark-moves";
 
 export { commitLoadedDocument, loadDocument, waitForDocumentExtraction } from "../lib/load-document";
 export { flushMarks, getMarks, loadMarks } from "../lib/mark-store";
+export { followContent } from "../lib/document-record";
 export { evidenceSettled, restoreEvidence } from "../lib/evidence-roundtrip";
 export { activeFindings, flushFindings, getFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 export { subscribeMarks } from "../lib/mark-store";

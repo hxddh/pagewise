@@ -197,6 +197,9 @@ export function useWorkbench(): Workbench {
   );
   const notifiedStampRef = useRef<string | null>(null);
   const pendingExternalStampRef = useRef<{ path: string; stamp: string } | null>(null);
+  /** Content its file has had since the open document was read (61.0): what is saved meanwhile is saved under it. */
+  const newContentRef = useRef<{ path: string; identity: string } | null>(null);
+  const identityNow = useCallback((doc: LoadedDocument | null) => (doc && newContentRef.current?.path === doc.path ? newContentRef.current.identity : doc?.identity), []);
   const loadAbortRef = useRef<AbortController | null>(null);
   /** When a close was refused because work was not saved (v25 B-07). */
   // The window was asked to close and some work could not be saved: the reader says which (52.0).
@@ -268,7 +271,7 @@ export function useWorkbench(): Workbench {
         waitForStreamIdle: () => agent.run.waitForIdle(),
         stop: () => agent.run.stop(),
         getPath: () => documentRef.current?.path,
-        getIdentity: () => documentRef.current?.identity,
+        getIdentity: () => identityNow(documentRef.current),
         getMessages: () => messagesRef.current,
         clearAutosave: () => {
           unsavedSinceRef.current = 0;
@@ -279,7 +282,7 @@ export function useWorkbench(): Workbench {
         },
         saveChat: saveChatLazily,
       }),
-    [agent],
+    [agent, identityNow],
   );
   const flushChatNowRef = useRef(flushChatNow);
 
@@ -302,7 +305,7 @@ export function useWorkbench(): Workbench {
       // new one is whole: the saved copy keeps them until then (53.0).
       if (!path || msgs.length === 0 || agentRef.current.run.isReplacing()) return;
       if (asked) savedQuestionRef.current = last.id;
-      void saveChatLazily(path, msgs, documentRef.current?.identity).catch((e) => {
+      void saveChatLazily(path, msgs, identityNow(documentRef.current)).catch((e) => {
         if (import.meta.env.DEV) console.warn("[session] autosave failed", e);
       });
     }, wait);
@@ -310,7 +313,7 @@ export function useWorkbench(): Workbench {
       if (saveTimerRef.current !== undefined) window.clearTimeout(saveTimerRef.current);
     };
     // `busy` too: a change held back while a question was asked again is saved when that ends.
-  }, [document?.path, agent.messages.list, agent.run.busy]);
+  }, [document?.path, agent.messages.list, agent.run.busy, identityNow]);
 
   useEffect(() => {
     if (passwordTarget || fileError) notePageDrawn(false);
@@ -330,14 +333,14 @@ export function useWorkbench(): Workbench {
           ...(totalPages > 0 ? { totalPages } : {}),
           findingCount: rated.length,
           openCount: rated.filter((r) => rt.TRUST_DOUBTFUL.has(r.trust)).length,
-          ...(identity ? { identity } : {}),
+          ...(identity ? { identity: identityNow(documentRef.current) } : {}),
         });
         setRecentFiles(updated);
       } catch {
         // Best-effort library metadata.
       }
     },
-    [],
+    [identityNow],
   );
 
   /** The open document's place: where the scroll settled, or where it is when the document is left before that (55.0). */
@@ -599,7 +602,7 @@ export function useWorkbench(): Workbench {
         // Nothing to keep is never written over what is stored: a chat that failed to read shows as empty,
         // and clearing one removes it on its own path (v31.2).
         if (messagesToSave.length > 0) {
-          savePrevPromise = saveChatLazily(prevPath, messagesToSave, prev?.identity).catch((e) => {
+          savePrevPromise = saveChatLazily(prevPath, messagesToSave, identityNow(prev)).catch((e) => {
             if (import.meta.env.DEV) console.warn("[session] save chat on switch failed", e);
           });
         }
@@ -663,7 +666,8 @@ export function useWorkbench(): Workbench {
               onPreflight: ({ stamp, identity }) => {
                 void rt.restoreChecklistTask(path, identity);
                 if (wasReload) {
-                  void loadDrafts(path, identity);
+                  if (identity) newContentRef.current = { path, identity };
+                  void rt.followContent(path, identity);
                   return;
                 }
                 earlyStoresPromise = Promise.all([
@@ -743,6 +747,7 @@ export function useWorkbench(): Workbench {
           const doc = rt.commitLoadedDocument(staged, { deferScheduleIndex: true });
           notifiedStampRef.current = doc.stamp ?? null;
           pendingExternalStampRef.current = null;
+          newContentRef.current = null;
           if (!fastShellMounted && !scopeRef.current) {
             scopeRef.current = rt.createDocumentScope(doc.path);
           }
@@ -868,7 +873,7 @@ export function useWorkbench(): Workbench {
         }
       });
     },
-    [agent, locale, savePlace, showToast, t],
+    [agent, identityNow, locale, savePlace, showToast, t],
   );
 
   // What runs later reads these. Written before any other effect of the render they come from, not while rendering:
@@ -928,6 +933,15 @@ export function useWorkbench(): Workbench {
       }
       if (!freshStamp || freshStamp === cur.stamp) return;
       if (agent.run.isBusy()) {
+        if (pendingExternalStampRef.current?.stamp !== freshStamp) {
+          // Now, not when the answer is done: by then the file may have another name.
+          void loadDocumentRuntime()
+            .then((rt) => rt.followContent(cur.path))
+            .then((identity) => {
+              if (identity && documentRef.current?.path === cur.path && documentRef.current.stamp === cur.stamp) newContentRef.current = { path: cur.path, identity };
+            })
+            .catch(() => {});
+        }
         pendingExternalStampRef.current = { path: cur.path, stamp: freshStamp };
         if (notifiedStampRef.current !== freshStamp) {
           notifiedStampRef.current = freshStamp;

@@ -301,6 +301,20 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
   }
 }
 
+/** The open document's file has other content now, and is not read again yet: its conversation is found by that one (61.0). */
+export async function followChat(path: string, identity: string): Promise<void> {
+  await runtime.withStoreLock(async () => {
+    const unsaved = waiting.get(path);
+    if (unsaved) waiting.set(path, { ...unsaved, identity });
+    const store = await runtime.store();
+    const ref = await store.get<unknown>(chatKey(path));
+    if (!isSidecarRef(ref) || ref.identity === identity) return;
+    await store.set(chatKey(path), await renewed(ref, identity).catch(() => ({ ...ref, identity })));
+    await store.set(IDENTITY_INDEX_KEY, { ...(await readIdentityIndex(store)), [identity]: path });
+    await saveIndex(store);
+  });
+}
+
 /**
  * Take the first lines of the pages read out of a stored conversation: of an encrypted document, written before 59.0.
  * Under a new name whether it has any or not, for its backups may, and go with the old one. The index names that one
