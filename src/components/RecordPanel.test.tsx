@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string, v?: { page?: number }) => (k === "preview.pageTitle" ? `Page ${v?.page}` : k) }) }));
@@ -57,12 +57,21 @@ const view = (currentPage = 1) =>
  * the reader cannot audit is worse than none.
  */
 describe("the record panel", () => {
-  it("draws a screenful of a long record first, and the rest after it (61.0)", async () => {
-    for (let i = 1; i <= 60; i++) addFinding(PATH, { pages: [i], claim: `Claim number ${i} of sixty.`, stamp: "s" });
+  it("draws a screenful of a long record, and more as the reader comes near (61.0)", () => {
+    let see: (seen: object[]) => void = () => {};
+    vi.stubGlobal("IntersectionObserver", class { constructor(cb: typeof see) { see = cb; } observe() {} disconnect() {} });
+    for (let i = 1; i <= 90; i++) addFinding(PATH, { pages: [i], claim: `Claim number ${i} of ninety.`, stamp: "s" });
     const { container } = view();
     const count = () => container.querySelectorAll(".record-entry").length;
     expect(count()).toBe(24);
-    await vi.waitFor(() => expect(count()).toBe(60));
+    act(() => see([{ isIntersecting: false, rootBounds: null }]));
+    expect(count()).toBe(24);
+    act(() => see([{ isIntersecting: true, rootBounds: { bottom: 10 } }]));
+    expect(count()).toBe(58);
+    act(() => see([{ isIntersecting: true, rootBounds: { bottom: 1000 } }]));
+    expect(count(), "and nothing stands for rows that are there").toBe(90);
+    expect(container.querySelector(".record-list > [aria-hidden]")).toBeNull();
+    vi.unstubAllGlobals();
   });
 
   it("shows a claim with the pages it came from, as controls", () => {

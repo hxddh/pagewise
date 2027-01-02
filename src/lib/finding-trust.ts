@@ -18,7 +18,7 @@
  * The order below is the order of confidence, and it is also the order the
  * brief lists them in.
  */
-import type { Finding } from "./finding-store";
+import { isSuperseded, type Finding } from "./finding-store";
 import type { FindingPlacement } from "./finding-anchors";
 
 export type Trust =
@@ -66,7 +66,7 @@ export const TRUST_DOUBTFUL: ReadonlySet<Trust> = new Set([
 
 export function trustOf(finding: Finding, ctx: TrustContext): Trust {
   if (finding.struck) return "retracted";
-  if (ctx.all.some((f) => f.supersedes === finding.id)) return "retracted";
+  if (isSuperseded(ctx.all, finding.id)) return "retracted";
   if (ctx.totalPages > 0 && finding.pages.some((p) => p > ctx.totalPages)) return "retracted";
   // A reader's word outranks a file change: confirming is exactly what
   // "re-check" asks for, so a confirmation made on this version of the file

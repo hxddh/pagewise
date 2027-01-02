@@ -72,7 +72,13 @@ const placementCache = new Map<string, { placement: FindingPlacement; judged: re
 const placementListeners = new Set<() => void>();
 let placementRev = 0;
 
+/** How long placements are gathered for before the panel is told: one at a time, 500 had it work out 500 entries 500 times (61.0). */
+const GATHER_MS = 100;
+let gathering: ReturnType<typeof setTimeout> | undefined;
+
 function emitPlacementChange(): void {
+  clearTimeout(gathering);
+  gathering = undefined;
   placementRev += 1;
   for (const fn of placementListeners) fn();
 }
@@ -97,7 +103,7 @@ export function anchorKey(path: string, page: number | string): string {
 /** Record the placement `placeFinding` resolved, with what it was judged on, and tell the subscribers. */
 export function storePlacement(path: string, findingId: string, placement: FindingPlacement, judged: readonly unknown[]): void {
   placementCache.set(anchorKey(path, findingId), { placement, judged });
-  emitPlacementChange();
+  gathering ??= setTimeout(emitPlacementChange, GATHER_MS);
 }
 
 /** The last placement with what it was judged on, for `placeFinding` to say whether it still holds. */
