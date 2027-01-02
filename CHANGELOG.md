@@ -36,6 +36,9 @@ The v62 round: "read all" reads all, files that are alike are not taken for each
 - A table of words that runs over three pages keeps its columns' names; a note under a table ends it.
 - Searching a long Record draws only what is on the screen.
 
+### A document with a password
+- **The words of a password-protected PDF that are kept beside an answer no longer reach the disk.** From 58.0.0 on, the nearest passage shown where an answer says the document does not have something was written with the conversation. Only its page is now, and what was written is removed when the document is next opened.
+
 ### Under the hood
 - The app's shell and the reading view are compiled by the React Compiler again. One line in each had left them out, and a test now fails when a component is.
 - Less is loaded at start-up than in 61.0.0, with both of them compiled.

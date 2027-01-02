@@ -14,7 +14,7 @@ import {
   type StoreHandle,
 } from "../lib/atomic-store";
 import { memoryOnly } from "../lib/memory-only";
-import { prepareMessagesForPersist } from "../lib/persist-messages";
+import { holdsQuotes, prepareMessagesForPersist } from "../lib/persist-messages";
 import { hydrateChatMessages, normalizeUIMessages } from "../lib/messages-utils";
 import { createStoreRuntime } from "../lib/json-store";
 import { clearStoreUnreadable, reportStoreUnreadable, reportWriteFailed, reportWriteSucceeded } from "../lib/store-health";
@@ -391,9 +391,8 @@ export const questionsIn = (path: string) =>
  */
 async function withoutPages(store: StoreHandle, path: string): Promise<unknown> {
   const raw = await withoutReplaced(store, path);
-  if (isSidecarRef(raw) && raw.bare) return raw;
   const messages = normalizeUIMessages(await resolveStoredPayload(raw));
-  if (messages.length === 0) return raw;
+  if (messages.length === 0 || (isSidecarRef(raw) && raw.bare && !holdsQuotes(messages))) return raw;
   const sidecar = crypto.randomUUID();
   await writeStoreFile(chatFileName(sidecar), JSON.stringify(prepareMessagesForPersist(messages, true)));
   await store.set(chatKey(path), { ...(isSidecarRef(raw) ? { ...raw, replaces: raw.sidecar } : {}), sidecar, bare: true });
