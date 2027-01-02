@@ -29,6 +29,11 @@ const ENOUGH = 24;
 const OTHER = 0.05;
 /** More, and it is this one: of a page recognised twice, badly once, a third is found. */
 const SAME = 0.3;
+/**
+ * More still, and no one need be asked (62.0). A year's edition of a manual has 87–91% of the one before, and a contract
+ * from the same form as another as much, which is also what a draft has of what was signed: only the reader knows.
+ */
+const SURELY = 0.97;
 /** More is found of a page that stayed, in a document otherwise written anew. */
 const PAGE_STAYED = 0.5;
 /** Pages between two pauses. */
@@ -129,13 +134,22 @@ export function shareFound(runs: readonly (readonly number[])[], text: ReadonlyS
 
 export const surelySame = (sample: TextSample, text: ReadonlySet<number>) => sample.runs.flat().length >= ENOUGH && shareFound(sample.runs, text) >= SAME;
 
+export const unchanged = (sample: TextSample, text: ReadonlySet<number>) => sample.runs.flat().length > 0 && shareFound(sample.runs, text) >= SURELY;
+
+const readable = (t: { pages: number; withText: number; words: number }) => t.withText * 2 >= t.pages && t.words >= 0.4;
+
+/** Whether what was kept may be of another document than this one, which is not surely another (62.0). Of a scan only its pages can be counted. */
+export function inDoubt(sample: TextSample, now: ReadText): boolean {
+  if (unchanged(sample, now.runs)) return false;
+  return sample.pages !== now.pages || (readable(sample) && readable(now));
+}
+
 /**
  * `other` only when both can be read and almost nothing of the one is in the other. A scan without text, a broken text
  * layer, and the same title over as many pages are not: one of them may be the other, recognised or mended since.
  */
 export function compareText(sample: TextSample, now: ReadText): "same" | "other" | "unknown" {
   if (surelySame(sample, now.runs)) return "same";
-  const readable = (t: { pages: number; withText: number; words: number }) => t.withText * 2 >= t.pages && t.words >= 0.4;
   if (!readable(sample) || !readable(now) || sample.runs.flat().length < ENOUGH || now.runs.size < ENOUGH) return "unknown";
   if (sample.title && sample.title === now.title && sample.pages === now.pages) return "unknown";
   if (shareFound(sample.runs, now.runs) >= OTHER) return "unknown";

@@ -4,6 +4,8 @@
  *
  * - another document was saved under its name: the record is parked before anything of it is read, so that none of it is
  *   shown or sent as this document's. The reader says whether to keep it here (`takeRecord`) or to begin anew.
+ * - it may be another, or the same edited (62.0): next year's edition, the next contract from one form. What is kept stays
+ *   in place, and the reader is asked; `declineRecord` parks it then.
  * - it was edited and moved while the app was closed: the record whose file is gone is offered (`lostRecord`), one at most,
  *   and nothing is done without the reader.
  */
@@ -17,13 +19,13 @@ import { adoptMarks, followMarkContent, getMarks, marksComplete, parkMarks, stor
 import { memoryOnly } from "./memory-only";
 import { followPlace } from "./recent-files";
 import { holdRecord, parkedName, unparked } from "./record-hold";
-import { compareText, readText, runsOf, sampleText, shareFound, surelySame, type ReadText } from "./text-sample";
+import { compareText, inDoubt, readText, runsOf, sampleText, shareFound, unchanged, type ReadText } from "./text-sample";
 import type { LoadedDocument } from "./types";
 
 /** A record the reader is asked about. */
 export interface FoundRecord {
-  /** `replaced`: another file was saved under its name. `lost`: its file is gone, and the open one reads like it. */
-  kind: "replaced" | "lost";
+  /** `replaced`: another file was saved under its name. `changed`: one that may be another was, and has it for now. `lost`: its file is gone, and the open one reads like it. */
+  kind: "replaced" | "changed" | "lost";
   /** Where it is kept: for `takeRecord` and `declineRecord`. */
   from: string;
   /** The name its file had. */
@@ -89,6 +91,9 @@ const AGAIN_MS = 300;
 /** Documents open over a record that is another's and could not be parked, or not all of it: what is said of it stays, to be done at the next opening. */
 const notParked = new Set<string>();
 
+/** Documents open with what may be another's, by the sample of that one: until the reader says, theirs is not written over it. */
+const changed = new Map<string, KeptText>();
+
 /**
  * A document is opening, or is read again. Before its stores are asked: what is kept under its name waits for
  * `settleRecord` when the file there has other content than it had. Returns what ends the waiting when the opening
@@ -134,16 +139,22 @@ function dropCheck(path: string, check = checking.get(path)): void {
 
 /**
  * The document's text is there. True when it is another document than the one the record was kept of: that is parked.
- * `leave`: what has to be saved as the other's first.
+ * `leave`: what has to be saved as the other's first. `live`: it was saved again while it is open, and is the same unless
+ * it is surely another.
  */
-export async function settleRecord(doc: Opened, leave: () => Promise<void> = async () => {}): Promise<boolean> {
+export async function settleRecord(doc: Opened, leave: () => Promise<void> = async () => {}, live = false): Promise<boolean> {
   const check = checking.get(doc.path);
   if (!check) return false;
+  const waiting = changed.has(doc.path);
+  changed.delete(doc.path);
   try {
     const before = await check.before;
     if (!before) return false;
-    const now = await readText(doc, (runs) => surelySame(before, runs));
-    if (compareText(before, now) !== "other") return false;
+    const now = await readText(doc, (runs) => unchanged(before, runs));
+    if (compareText(before, now) !== "other") {
+      if (inDoubt(before, now) && (!live || waiting)) changed.set(doc.path, before);
+      return false;
+    }
     notParked.add(doc.path);
     await leave();
     const to = parkedName(doc.path, before.identity);
@@ -181,7 +192,7 @@ export function recordOpened(doc: Opened): void {
 /** Something was kept of the open document. */
 export async function recordKept(path: string): Promise<void> {
   const mine = open;
-  if (mine?.doc.path !== path || mine.kept || !mine.doc.identity || memoryOnly(path) || checking.has(path) || notParked.has(path)) return;
+  if (mine?.doc.path !== path || mine.kept || !mine.doc.identity || memoryOnly(path) || checking.has(path) || notParked.has(path) || changed.has(path)) return;
   mine.kept = true;
   try {
     const { doc } = mine;
@@ -210,7 +221,12 @@ async function found(kind: FoundRecord["kind"], from: string): Promise<FoundReco
 /** The record of the document that had this one's name, while the reader has not said what it is. */
 export async function replacedRecord(path: string): Promise<FoundRecord | null> {
   const asked = (await keptTexts()).filter((t) => t.asked && unparked(t.path) === path).sort((a, b) => b.at - a.at)[0];
-  return asked ? found("replaced", asked.path) : null;
+  if (asked) return found("replaced", asked.path);
+  if (!changed.has(path)) return null;
+  const mine = await found("changed", path);
+  // Nothing is kept of it after all: what will be is this document's.
+  if (!mine) changed.delete(path);
+  return mine;
 }
 
 /** Of a record from before 61.0 there is no sample: what was marked and quoted is looked for. */
@@ -271,6 +287,12 @@ export async function lostRecord(doc: Opened): Promise<FoundRecord | null> {
  * was. False when it could not be done; to be tried again.
  */
 export async function takeRecord(record: FoundRecord, doc: Opened): Promise<boolean> {
+  if (record.kind === "changed") {
+    changed.delete(doc.path);
+    if (open?.doc.path === doc.path) open.kept = false;
+    await recordKept(doc.path);
+    return true;
+  }
   if (!doc.identity || !(await adopt(record.from, doc.path, doc.identity))) return false;
   await putTexts([record.from]).catch(() => {});
   notParked.delete(doc.path);
@@ -284,6 +306,18 @@ export async function takeRecord(record: FoundRecord, doc: Opened): Promise<bool
  * not offered again.
  */
 export async function declineRecord(record: FoundRecord, doc: Opened): Promise<void> {
+  const other = record.kind === "changed" ? changed.get(doc.path) : undefined;
+  if (other) {
+    const to = parkedName(doc.path, other.identity);
+    const text = { ...other, path: to, not: [...(other.not ?? []), ...(doc.identity ? [doc.identity] : [])].slice(-20) };
+    await putTexts([doc.path, to], [{ ...text, from: doc.path }]);
+    changed.delete(doc.path);
+    notParked.add(doc.path);
+    const left = await park(doc.path, to, other.identity);
+    if (left.length === 0) notParked.delete(doc.path);
+    await putTexts([to], [left.length > 0 ? { ...text, from: doc.path, left } : text]);
+    return;
+  }
   const before = await keptText(record.from);
   const { asked: _asked, ...text } = before ?? { path: record.from, identity: "", at: Date.now(), pages: 0, withText: 0, words: 0, runs: [] };
   await putTexts([record.from], [{ ...text, not: [...(text.not ?? []), ...(doc.identity ? [doc.identity] : [])].slice(-20) }]);
@@ -293,4 +327,5 @@ export function __resetDocumentRecordForTests(): void {
   for (const path of checking.keys()) dropCheck(path);
   open = null;
   notParked.clear();
+  changed.clear();
 }

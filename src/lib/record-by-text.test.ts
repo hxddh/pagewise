@@ -171,21 +171,21 @@ describe("another document saved under the same name", () => {
   });
 
   it.each([
-    ["a small edit", text1.map((p, i) => (i === 0 ? { ...p, text: `${p.text} and one more sentence` } : p))],
-    ["a watermark", text1.map((p) => ({ ...p, text: `CONFIDENTIAL DRAFT ${p.text} CONFIDENTIAL DRAFT` }))],
-    ["pages appended", [...text1, ...pages(3, 30)]],
-    ["pages put before", [...pages(3, 30), ...text1]],
-    ["one page kept of four", [text1[2]!, ...pages(3, 3)]],
-    ["no text any more", text1.map((p) => ({ ...p, text: "" }))],
-    ["text on one page in ten", [...text2.slice(0, 1), ...Array.from({ length: 9 }, () => ({ page: 2, text: "" }))]],
-    ["recognised anew, a letter in twenty wrong", text1.map((p) => ({ ...p, text: [...p.text].map((c, i) => (i % 20 === 5 && c !== " " ? "x" : c)).join("") }))],
-    ["a broken text layer", text1.map((p) => ({ ...p, text: "ﬀ � q1 7z §§ x % ¤ bq 9 ".repeat(40) }))],
-  ])("is not what it is after %s", async (_, text) => {
+    ["a small edit", text1.map((p, i) => (i === 0 ? { ...p, text: `${p.text} and one more sentence` } : p)), false],
+    ["a watermark", text1.map((p) => ({ ...p, text: `CONFIDENTIAL DRAFT ${p.text} CONFIDENTIAL DRAFT` })), false],
+    ["pages appended", [...text1, ...pages(3, 30)], false],
+    ["pages put before", [...pages(3, 30), ...text1], false],
+    ["one page kept of four", [text1[2]!, ...pages(3, 3)], true],
+    ["no text any more", text1.map((p) => ({ ...p, text: "" })), false],
+    ["text on one page in ten", [...text2.slice(0, 1), ...Array.from({ length: 9 }, () => ({ page: 2, text: "" }))], true],
+    ["recognised anew, a letter in twenty wrong", text1.map((p) => ({ ...p, text: [...p.text].map((c, i) => (i % 20 === 5 && c !== " " ? "x" : c)).join("") })), true],
+    ["a broken text layer", text1.map((p) => ({ ...p, text: "ﬀ � q1 7z §§ x % ¤ bq 9 ".repeat(40) })), false],
+  ])("has its record where it was after %s, and asks whether that is right where it cannot tell (62.0)", async (_, text, asks) => {
     await keptOfFirst();
     files.set("/a.pdf", identity(3));
     expect(await open(doc("/a.pdf", text))).toEqual({ another: false, chat: ["q1", "a1"] });
     expect(everything("/a.pdf")).toEqual(ALL);
-    expect(await replacedRecord("/a.pdf")).toBeNull();
+    expect((await replacedRecord("/a.pdf"))?.kind).toBe(asks ? "changed" : undefined);
   });
 
   it("loses nothing when it cannot be written", async () => {
@@ -199,6 +199,71 @@ describe("another document saved under the same name", () => {
     await restart();
     expect(await open(doc("/a.pdf", text2))).toEqual({ another: true, chat: [] });
     expect(await replacedRecord("/a.pdf")).toMatchObject({ marks: 1, findings: 1, questions: 1 });
+  });
+});
+
+describe("a file that may be another, or the same edited (62.0)", () => {
+  const some = (share: number) => text1.map((p, i) => ({ ...p, text: [...p.text.split(" ").slice(0, 120 * share), ...pages(9)[i]!.text.split(" ").slice(120 * share)].join(" ") }));
+  const then = async (text: { page: number; text: string }[]) => {
+    files.set("/a.pdf", identity(3));
+    const d = doc("/a.pdf", text);
+    await open(d);
+    return d;
+  };
+
+  it.each([
+    ["next year's edition of it", some(0.9)],
+    ["another manual of one maker", some(0.1)],
+    ["another contract on one page", [{ page: 1, text: "A short note between two others, about the same thing." }]],
+    ["a scan of more pages", Array.from({ length: 9 }, (_, i) => ({ page: i + 1, text: "" }))],
+  ])("is asked about, and what there was is in place meanwhile: %s", async (_, text) => {
+    await keptOfFirst();
+    const now = await then(text);
+    expect(everything("/a.pdf")).toEqual(ALL);
+    expect(await replacedRecord("/a.pdf")).toEqual({ kind: "changed", from: "/a.pdf", name: "a.pdf", marks: 1, findings: 1, questions: 1 });
+    // Not answered: asked again, and what it was compared with is not written over.
+    mark("/a.pdf", "added since");
+    await recordKept("/a.pdf");
+    await restart();
+    await open(now);
+    expect(await replacedRecord("/a.pdf")).toMatchObject({ kind: "changed", marks: 2 });
+  });
+
+  it("is this one when the reader says so, and is not asked about again", async () => {
+    await keptOfFirst();
+    const now = await then(some(0.9));
+    expect(await takeRecord((await replacedRecord("/a.pdf"))!, now)).toBe(true);
+    await restart();
+    expect((await open(now)).chat).toEqual(["q1", "a1"]);
+    expect(everything("/a.pdf")).toEqual(ALL);
+    expect(await replacedRecord("/a.pdf")).toBeNull();
+  });
+
+  it("begins anew when the reader says so, and the other has its own when its file is back", async () => {
+    await keptOfFirst();
+    const now = await then(some(0.9));
+    await declineRecord((await replacedRecord("/a.pdf"))!, now);
+    await Promise.all([loadMarks("/a.pdf", identity(3), "s"), loadFindings("/a.pdf", identity(3), "s")]);
+    expect(everything("/a.pdf")).toEqual(NOTHING);
+    expect(await replacedRecord("/a.pdf")).toBeNull();
+    mark("/a.pdf", "of the new one");
+    await restart();
+    expect((await open(now)).chat).toEqual([]);
+    expect(getMarks("/a.pdf").map((m) => m.text)).toEqual(["of the new one"]);
+    expect(await replacedRecord("/a.pdf")).toBeNull();
+    await restart();
+    files.set("/old.pdf", identity(1));
+    expect((await open(doc("/old.pdf", text1))).chat).toEqual(["q1", "a1"]);
+    expect(everything("/old.pdf")).toEqual(ALL);
+  });
+
+  it("is not asked about while it is open and saved again", async () => {
+    await keptOfFirst();
+    files.set("/a.pdf", identity(3));
+    const now = doc("/a.pdf", some(0.9));
+    checkRecord(now.path, now.identity);
+    expect(await settleRecord(now, undefined, true)).toBe(false);
+    expect(await replacedRecord("/a.pdf")).toBeNull();
   });
 });
 
