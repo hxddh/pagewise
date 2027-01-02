@@ -335,14 +335,14 @@ describe("finding store", () => {
     });
 
     it("keeps a record from a later PageWise aside rather than overwriting it", async () => {
-      // A downgrade. The store reads as empty; the later version's blob is
-      // stashed beside the key and a flush must not replace it.
+      // A downgrade. The store reads as empty, and a flush must not replace it.
       const later = { version: 99, docs: [{ path: PATH, findings: [] }] };
       disk.seed(later);
+      const text = store.files.get("findings.json");
       await loadFindings(PATH);
       expect(getFindings(PATH)).toEqual([]);
-      const file = store.peek<Record<string, unknown>>("findings.json")!;
-      expect(file["findings.newer"]).toEqual(later);
+      // Not a byte of the file is this version's: a copy was put into it until 61.0.
+      expect(store.files.get("findings.json")).toBe(text);
       // And the later version's own blob is still there: a read must not
       // replace what it could not understand.
       expect(disk.peek()).toEqual(later);

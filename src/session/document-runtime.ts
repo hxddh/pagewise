@@ -5,10 +5,22 @@
  * and is fetched when a file is picked (or once the app is idle, by
  * `warmPanels`). `runtime.ts` loads it; nothing on the cold path imports it.
  */
+import { saveChat as persist } from "../chat/persist";
 import { followMarks } from "../document/mark-moves";
+import { recordKept } from "../lib/document-record";
 
 export { commitLoadedDocument, loadDocument, waitForDocumentExtraction } from "../lib/load-document";
 export { flushMarks, getMarks, loadMarks } from "../lib/mark-store";
+export {
+  checkRecord,
+  declineRecord,
+  followContent,
+  lostRecord,
+  recordOpened,
+  replacedRecord,
+  settleRecord,
+  takeRecord,
+} from "../lib/document-record";
 export { evidenceSettled, restoreEvidence } from "../lib/evidence-roundtrip";
 export { activeFindings, flushFindings, getFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 export { subscribeMarks } from "../lib/mark-store";
@@ -34,7 +46,13 @@ export { createDocumentScope } from "../lib/document-scope";
 export { clearEncrypted } from "../lib/clear-encrypted";
 export { getVisionCallCount } from "../lib/usage-tracker";
 export { restoreChecklistTask } from "../lib/checklist-task";
-export { clearChat, loadChat, saveChat, sweepChatFiles } from "../chat/persist";
+export { clearChat, loadChat, sweepChatFiles } from "../chat/persist";
+
+/** A document asked about is one something is kept of (61.0). */
+export async function saveChat(...args: Parameters<typeof persist>): Promise<void> {
+  await persist(...args);
+  void recordKept(args[0]);
+}
 
 // Marks follow their words into a new version of the file (55.0).
 followMarks();

@@ -6,7 +6,14 @@
  * in memory and writes all of it back, so two handles on one file would each
  * write back the other's keys as they were when it last read them.
  */
-import { createAtomicStore } from "./atomic-store";
+import { createAtomicStore, writeAnew } from "./atomic-store";
 import { createStoreRuntime } from "./json-store";
 
-export const readerContextStore = createStoreRuntime(() => createAtomicStore("reader-context.json"));
+const FILE = "reader-context.json";
+const runtime = createStoreRuntime(() => createAtomicStore(FILE));
+
+/** What is done under the lock begins a damaged file again when it has no good backup (61.0). */
+export const readerContextStore: typeof runtime = {
+  ...runtime,
+  withStoreLock: (fn) => runtime.withStoreLock(() => writeAnew(FILE, runtime, fn)),
+};

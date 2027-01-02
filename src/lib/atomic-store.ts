@@ -32,7 +32,7 @@
  * files load; nothing is migrated.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { clearStoreUnreadable, reportStoreUnreadable } from "./store-health";
+import { clearStoreUnreadable, noteStoreState, reportStoreUnreadable, storeStates } from "./store-health";
 
 /** The subset of `LazyStore` the stores here use, and all of it they may. */
 export interface StoreHandle {
@@ -77,8 +77,10 @@ export interface StoreBackend {
    */
   list(dir: string): Promise<string[]>;
   remove(names: string[]): Promise<void>;
-  /** Refused for a whole file, and for most names. */
+  /** Refused for a whole file, for one with a good backup, and for most names. */
   setAside(name: string): Promise<void>;
+  /** When the backup a restore would put back was written (0: not known), or null when there is none. */
+  backup(name: string): Promise<number | null>;
 }
 
 const tauriBackend: StoreBackend = {
@@ -87,6 +89,7 @@ const tauriBackend: StoreBackend = {
   list: (dir) => invoke<string[]>("store_list_cmd", { dir }),
   remove: (names) => invoke("store_delete_cmd", { names }),
   setAside: (name) => invoke("store_set_aside_cmd", { name }),
+  backup: (name) => invoke<number | null>("store_backup_cmd", { name }),
 };
 
 /**
@@ -169,15 +172,17 @@ export function setStoreFileAside(name: string): Promise<void> {
 
 /**
  * Run `write`; when the file is damaged, move it aside and run it again on a new one. For what the reader can choose
- * again, for unfinished words and, since 60.0, for what reading makes again: refusing every later change of those left
- * no way out but the file itself.
+ * again, for unfinished words, since 60.0 for what reading makes again, and since 61.0 for the reader's own work of
+ * which there is no good backup: refusing every later change left no way out but the file itself.
  */
 export async function writeAnew<T>(file: string, runtime: { resetStore(): void }, write: () => Promise<T>): Promise<T> {
   try {
     return await write();
   } catch (err) {
     if (!(err instanceof StoreUnreadableError)) throw err;
-    await setStoreFileAside(file);
+    // It has a backup, which is the reader's to put back.
+    if (!(await setStoreFileAside(file).then(() => true, () => false))) throw err;
+    if (BACKED_UP_STORES.includes(file)) noteStoreState({ file, problem: "damaged", backupAt: null, begunAgain: true });
     runtime.resetStore();
     return write();
   }
@@ -233,6 +238,16 @@ function fileText(map: ReadonlyMap<string, unknown>): string {
   return members.length > 0 ? `{\n${members.join(",\n")}\n}\n` : "{}\n";
 }
 
+/** Say what can be done about a damaged file (`StoreState`). */
+async function noteDamaged(file: string): Promise<void> {
+  const state = () => storeStates().find((s) => s.file === file);
+  if (!state()) noteStoreState({ file, problem: "damaged" });
+  const backupAt = await backend().backup(file).catch(() => undefined);
+  const now = state();
+  // Begun again, or whole again, since.
+  if (backupAt !== undefined && now?.problem === "damaged" && !now.begunAgain) noteStoreState({ ...now, backupAt });
+}
+
 /** One store file, loaded at most once and written whole. */
 export function createAtomicStore(file: string): StoreHandle {
   /** The parsed file, or null while it has not been read (or could not be). */
@@ -275,6 +290,7 @@ export function createAtomicStore(file: string): StoreHandle {
     // The app has to be able to say which file it could not read — a store that
     // silently reads as empty is the failure this layer exists to end.
     reportStoreUnreadable(file, error.message);
+    if (BACKED_UP_STORES.includes(file)) void noteDamaged(file);
     return error;
   }
 

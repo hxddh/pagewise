@@ -3,6 +3,7 @@ import { createAtomicStore, writeAnew } from "./atomic-store";
 import { stillThere } from "./file-identity";
 import { createStoreRuntime } from "./json-store";
 import { splitQuote } from "./quoted-draft";
+import { recordFree, recordHeld } from "./record-hold";
 import { reportWriteFailed, reportWriteSucceeded } from "./store-health";
 
 /**
@@ -98,6 +99,7 @@ async function storedDrafts(): Promise<StoredDrafts[]> {
 
 /** Bring a document's drafts into memory, from where it was before it was renamed too. Once per document. */
 export async function loadDrafts(path: string, identity?: string): Promise<void> {
+  await recordFree(path);
   // Saved again while it was open: by its new content it is found after a rename (60.0).
   const before = identities.get(path);
   if (identity) identities.set(path, identity);
@@ -172,9 +174,11 @@ async function write(paths: readonly string[]): Promise<void> {
 export function flushDrafts(): Promise<void> {
   if (timer) clearTimeout(timer);
   timer = null;
-  const paths = [...dirty];
+  // Under a name whose record may be another document's, when that is known.
+  const paths = [...dirty].filter((path) => !recordHeld(path));
+  if (paths.length < dirty.size) schedule(WRITE_MS);
   if (paths.length === 0) return writing;
-  dirty.clear();
+  for (const path of paths) dirty.delete(path);
   writing = runtime
     .withStoreLock(() =>
       // Unfinished words only: a damaged file is begun again, as the settings are.
@@ -194,6 +198,37 @@ export function flushDrafts(): Promise<void> {
       },
     );
   return writing;
+}
+
+/** Words stored under `from` go under `to`, with what is there (61.0); `identity`: of their document. Rejects when they cannot be written. */
+export async function moveDrafts(from: string, to: string, identity?: string): Promise<void> {
+  await flushDrafts();
+  await runtime.withStoreLock(async () => {
+    const before = await storedDrafts();
+    const docs = new Map(before.map((d) => [d.path, d] as const));
+    // As they are in memory, where they are: on hold, the last words were not written.
+    const live = read.has(from) ? texts.get(from) : undefined;
+    const found = live && Object.keys(live).length > 0 ? { text: live } : docs.get(from);
+    if (!found) return;
+    const mine = texts.get(to) ?? docs.get(to)?.text;
+    texts.set(to, mine ?? {});
+    take(to, found.text);
+    docs.delete(from);
+    docs.set(to, { path: to, ...(identity ? { identity } : {}), text: texts.get(to)! });
+    const store = await runtime.store();
+    await store.set(KEY, [...docs.values()]);
+    try {
+      await store.save();
+    } catch (err) {
+      await store.set(KEY, before);
+      if (mine) texts.set(to, mine);
+      else texts.delete(to);
+      throw err;
+    }
+    // One whose record is on hold has words typed in the other document only.
+    if (read.has(from)) texts.delete(from);
+  });
+  notify();
 }
 
 /** The document is left: a passage its ask box took by itself does not wait there for it to come back. */

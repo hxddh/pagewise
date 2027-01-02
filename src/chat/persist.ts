@@ -9,6 +9,7 @@ import {
   readStoreFile,
   restoreStoreFile,
   setStoreFileAside,
+  writeAnew,
   writeStoreFile,
   type StoreHandle,
 } from "../lib/atomic-store";
@@ -18,6 +19,7 @@ import { hydrateChatMessages, normalizeUIMessages } from "../lib/messages-utils"
 import { createStoreRuntime } from "../lib/json-store";
 import { clearStoreUnreadable, reportStoreUnreadable, reportWriteFailed, reportWriteSucceeded } from "../lib/store-health";
 import { stillThere } from "../lib/file-identity";
+import { recordFree } from "../lib/record-hold";
 
 interface ChatSidecarRef {
   sidecar: string;
@@ -258,6 +260,7 @@ async function findByContent(
  * conversation rather than an empty one.
  */
 export async function loadChat(path: string, identity?: string): Promise<UIMessage[]> {
+  await recordFree(path);
   try {
     const raw = await runtime.withStoreLock(async () => {
       // What waits is of the content the document has now: written with the one before, a rename lost it. Only here:
@@ -299,6 +302,87 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
     return kept?.messages ?? [];
   }
 }
+
+/** The open document's file has other content now, and is not read again yet: its conversation is found by that one (61.0). */
+export async function followChat(path: string, identity: string): Promise<void> {
+  await runtime.withStoreLock(async () => {
+    const unsaved = waiting.get(path);
+    if (unsaved) waiting.set(path, { ...unsaved, identity });
+    const store = await runtime.store();
+    const ref = await store.get<unknown>(chatKey(path));
+    if (!isSidecarRef(ref) || ref.identity === identity) return;
+    await store.set(chatKey(path), await renewed(ref, identity).catch(() => ({ ...ref, identity })));
+    await store.set(IDENTITY_INDEX_KEY, { ...(await readIdentityIndex(store)), [identity]: path });
+    await saveIndex(store);
+  });
+}
+
+/** The index as it is changed to, or as it was: on disk and in memory. */
+async function saveEntries(store: StoreHandle, next: Record<string, unknown>): Promise<void> {
+  const put = async (entries: Record<string, unknown>) => {
+    for (const [key, value] of Object.entries(entries)) await (value === undefined ? store.delete(key) : store.set(key, value));
+  };
+  const before: Record<string, unknown> = {};
+  for (const key of Object.keys(next)) before[key] = await store.get<unknown>(key);
+  await put(next);
+  await store.save().catch(async (err) => {
+    await put(before);
+    throw err;
+  });
+}
+
+/**
+ * The conversation of `path` goes under `to`, as one held on this content: the document there now is another (61.0).
+ * Rejects, with nothing changed, when it cannot be written.
+ */
+export async function parkChat(path: string, to: string, identity: string): Promise<void> {
+  await runtime.withStoreLock(async () => {
+    const store = await runtime.store();
+    const unsaved = waiting.get(path);
+    if (unsaved) {
+      await writeChat(path, unsaved.messages, unsaved.identity);
+      waiting.delete(path);
+    }
+    const raw = await store.get<unknown>(chatKey(path));
+    unread.delete(path);
+    if (raw === undefined || raw === null) return;
+    const { [identity]: _again, ...past } = (isSidecarRef(raw) && raw.past) || {};
+    const index = Object.entries(await readIdentityIndex(store)).filter(([, at]) => at !== path);
+    await saveEntries(store, {
+      [chatKey(to)]: isSidecarRef(raw) ? { ...raw, identity, past } : raw,
+      [chatKey(path)]: undefined,
+      [IDENTITY_INDEX_KEY]: { ...Object.fromEntries(index), [identity]: to },
+    });
+  });
+}
+
+/** The conversation stored under `from` goes before that of the open document, and is taken from there once it is (61.0). */
+export async function adoptChat(from: string, path: string, identity: string): Promise<void> {
+  await runtime.withStoreLock(async () => {
+    const store = await runtime.store();
+    const raw = await store.get<unknown>(chatKey(from));
+    if (raw === undefined || raw === null) return;
+    if (unread.has(path) || waiting.has(path)) throw new Error("the conversation is not saved yet");
+    const own = await store.get<unknown>(chatKey(path));
+    const mine = normalizeUIMessages(await resolveStoredPayload(own ?? []));
+    let next: unknown = isSidecarRef(raw) ? await renewed(raw, identity) : raw;
+    if (mine.length > 0) {
+      const earlier = normalizeUIMessages(await resolveStoredPayload(raw));
+      const sidecar = isSidecarRef(own) ? own.sidecar : crypto.randomUUID();
+      await writeStoreFile(chatFileName(sidecar), JSON.stringify(prepareMessagesForPersist(joined(earlier, mine), memoryOnly(path))));
+      next = { ...(next as object), ...(isSidecarRef(own) ? own : {}), sidecar, identity, bare: undefined };
+    }
+    const index = await readIdentityIndex(store);
+    await saveEntries(store, { [chatKey(path)]: next, [chatKey(from)]: undefined, [IDENTITY_INDEX_KEY]: { ...index, [identity]: path } });
+  });
+}
+
+/** The documents with a conversation, and how many questions are in one. */
+export const chatPaths = () => runtime.withStoreLock(async () => (await (await runtime.store()).keys()).filter((path) => !RESERVED_KEYS.has(path)));
+export const questionsIn = (path: string) =>
+  runtime.withStoreLock(async () =>
+    normalizeUIMessages(await resolveStoredPayload((await (await runtime.store()).get<unknown>(chatKey(path))) ?? [])).filter((m) => m.role === "user").length,
+  );
 
 /**
  * Take the first lines of the pages read out of a stored conversation: of an encrypted document, written before 59.0.
@@ -355,6 +439,8 @@ async function save(path: string, take: () => { messages: UIMessage[]; identity?
       const what = take();
       if (!what) return;
       try {
+        // Damaged, with no good backup: begun again, or no conversation is ever saved after it (61.0).
+        await writeAnew(STORE_PATH, runtime, async () => (await runtime.store()).keys());
         await writeChat(path, what.messages, what.identity);
         waiting.delete(path);
       } catch (err) {

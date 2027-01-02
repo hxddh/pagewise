@@ -152,7 +152,7 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
     read: "^((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json|(marks|findings|pagewise-v3-chats|reader-context)\\.json\\.damaged)$",
     write: "^(?!.*\\.bak(\\.|$))((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json)$",
     remove: "^((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(index-cache|section-maps)\\.json\\.damaged)$",
-    setAside: "^((preferences|models|drafts|recent|index-cache|section-maps)|chats/[0-9a-fA-F-]{8,64})\\.json$",
+    setAside: "^((preferences|models|drafts|recent|document-texts|index-cache|section-maps|marks|findings|pagewise-v3-chats|reader-context)|chats/[0-9a-fA-F-]{8,64})\\.json$",
     list: "^(finding-bodies|chats)$",
   };
   // What local OCR wrote, per document fingerprint (14.0). Exposed so a
@@ -384,6 +384,7 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
         for (const n of args?.names ?? []) files.delete(n);
         return null;
       }
+      if (cmd === "store_backup_cmd") return null;
       if (cmd === "store_set_aside_cmd") {
         files.set(`${args.name}.damaged`, files.get(args.name));
         files.delete(args.name);

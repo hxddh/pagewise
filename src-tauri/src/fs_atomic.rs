@@ -150,6 +150,18 @@ pub(crate) fn write_atomic_bytes(
     commit_temp(&tmp, path)
 }
 
+/// Create a directory readable by its owner only, and make one that is there so: the stores hold what the reader
+/// wrote, and the snapshots the full text of their documents.
+pub(crate) fn ensure_private_dir(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +198,21 @@ mod tests {
         let path = std::env::temp_dir().join(format!("pagewise-sync-{}", std::process::id()));
         assert!(sync_file(&File::create(&path).unwrap()).is_ok());
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_others_could_read_is_made_the_owners() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("pagewise-private-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mode = || std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        ensure_private_dir(&dir).unwrap();
+        assert_eq!(mode(), 0o700);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ensure_private_dir(&dir).unwrap();
+        assert_eq!(mode(), 0o700);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -5,6 +5,7 @@ import { docCache } from "./doc-cache";
 import { stillThere } from "./file-identity";
 import type { Finding } from "./finding-store";
 import { readerContextStore } from "./reader-context-store";
+import { recordFree } from "./record-hold";
 
 /**
  * A checklist run as a task (46.0).
@@ -149,6 +150,7 @@ function keptTasks(raw: unknown): ChecklistTask[] {
 
 /** The task a document had when the app was closed. Continuing it is the reader's to say. */
 export async function restoreChecklistTask(path: string, identity?: string): Promise<void> {
+  await recordFree(path);
   const open = tasks.get(path);
   if (open) {
     if (identity && open.identity !== identity) {
@@ -170,6 +172,21 @@ export async function restoreChecklistTask(path: string, identity?: string): Pro
   } catch {
     // No task is offered; the record has what was found.
   }
+}
+
+/** The task of `from` goes to `to`, unless that has one (61.0). `identity`: of its document. */
+export async function moveChecklistTask(from: string, to: string, identity?: string): Promise<void> {
+  await readerContextStore.withStoreLock(async () => {
+    const store = await readerContextStore.store();
+    const kept = keptTasks(await store.get<unknown>(KEY));
+    const task = kept.find((t) => t.path === from);
+    if (task && !kept.some((t) => t.path === to)) {
+      const moved = { ...task, path: to, ...(identity ? { identity } : {}) };
+      await store.set(KEY, kept.map((t) => (t === task ? moved : t)));
+      await store.save();
+    }
+  });
+  if (tasks.delete(from)) changed();
 }
 
 function changed(): void {

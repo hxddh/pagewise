@@ -83,6 +83,52 @@ export function subscribeStoreProblem(
 /** Forget a report — the file was read successfully after all. */
 export function clearStoreUnreadable(file: string): void {
   unreadable.delete(file);
+  const state = states.find((s) => s.file === file);
+  if (state?.problem === "damaged" && !state.begunAgain) dismissStoreState(file);
+}
+
+/**
+ * What is the matter with a file of the reader's own work, for as long as it is (61.0). The toast said it once, and
+ * with it went the only way to put a backup back.
+ */
+export interface StoreState {
+  file: string;
+  /** `newer`: a later PageWise wrote it. It is read as empty, and never written. */
+  problem: "damaged" | StoreProblem;
+  /** When the copy a restore puts back was written, 0 when that is not known; null: there is none; absent: not looked yet. */
+  backupAt?: number | null;
+  /** There was no good backup: the damaged file is kept beside a new one, and what is made from now on is saved. */
+  begunAgain?: true;
+}
+
+/** Replaced, never changed: `useSyncExternalStore` compares it. */
+let states: readonly StoreState[] = [];
+const stateListeners = new Set<() => void>();
+
+function setStates(next: readonly StoreState[]): void {
+  states = next;
+  for (const listener of stateListeners) listener();
+}
+
+export function noteStoreState(state: StoreState): void {
+  const before = states.find((s) => s.file === state.file);
+  if (before && before.problem === state.problem && before.backupAt === state.backupAt && before.begunAgain === state.begunAgain) return;
+  setStates([...states.filter((s) => s !== before), state]);
+}
+
+/** The same array until something changes. */
+export function storeStates(): readonly StoreState[] {
+  return states;
+}
+
+export function subscribeStoreStates(listener: () => void): () => void {
+  stateListeners.add(listener);
+  return () => void stateListeners.delete(listener);
+}
+
+/** The reader has read it. A file still damaged is noted again by the next read of it. */
+export function dismissStoreState(file: string): void {
+  if (states.some((s) => s.file === file)) setStates(states.filter((s) => s.file !== file));
 }
 
 /** Every file currently reported unreadable, in report order. */
@@ -213,6 +259,8 @@ export function subscribeWriteHealth(listener: (change: WriteHealthChange) => vo
 /** Test seam — drop every report and subscriber. */
 export function __resetStoreHealthForTests(): void {
   unreadable.clear();
+  states = [];
+  stateListeners.clear();
   listeners.clear();
   problems.clear();
   problemListeners.clear();

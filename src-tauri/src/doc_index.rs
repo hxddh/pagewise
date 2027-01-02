@@ -96,18 +96,6 @@ fn entry_path(dir: &Path, path_key: &str) -> PathBuf {
     dir.join(format!("doc-{:016x}.json.gz", fnv1a64(path_key.as_bytes())))
 }
 
-/// Create the index directory readable by its owner only: the snapshots are
-/// the full text of the reader's documents.
-fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-    }
-    Ok(())
-}
-
 /// Decompress a snapshot file into JSON bytes, bounded.
 fn read_snapshot_json(file_path: &Path) -> Option<Vec<u8>> {
     let raw = std::fs::read(file_path).ok()?;
@@ -220,7 +208,7 @@ pub fn save_cached_model(
         return;
     };
     let _guard = lock_index();
-    if ensure_private_dir(dir).is_err() {
+    if crate::fs_atomic::ensure_private_dir(dir).is_err() {
         return;
     }
     // Checked again under the lock: an unlock may have run meanwhile.

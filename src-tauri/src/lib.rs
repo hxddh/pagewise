@@ -2,6 +2,7 @@ mod annotate;
 mod app_menu;
 mod app_update;
 mod confirm;
+mod data_lock;
 mod doc_check;
 mod doc_index;
 mod file_watch;
@@ -1779,6 +1780,10 @@ pub fn run() {
         .manage(CloseAsked::default())
         .setup(|app| {
             let handle = app.handle();
+            // Before anything is written, and before a window is made (61.0).
+            if !data_lock::only_one_here(handle) {
+                return Ok(());
+            }
             // Set ORT_DYLIB_PATH once before background workers start reading env (41.0).
             if let Ok(paths) = native_ocr_paths(handle) {
                 ocr_native::configure_onnx_runtime_env(&paths);
@@ -1863,6 +1868,7 @@ pub fn run() {
             store_io::store_list_cmd,
             store_io::store_delete_cmd,
             store_io::store_restore_cmd,
+            store_io::store_backup_cmd,
             store_io::store_set_aside_cmd,
             secrets::set_api_key,
             secrets::has_api_key,
