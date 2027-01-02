@@ -11,13 +11,15 @@ export const INVERSE: Partial<Record<AskedAction, AskedAction>> = { mark: "unmar
 /** The reader's own words: not the passage over the question, nor what stands in quotation marks. */
 const ownWords = (text: string) => text.replace(/^>.*$/gm, "").replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/g, "it").trim();
 
-type Named = "mark" | "record" | "export" | "undo";
-/** Words that may name an action, and often name something else. */
+export type Named = "mark" | "record" | "export" | "undo";
+/** What was done of each, as a call says it. */
+export const DONE_AS: Record<Named, readonly AskedAction[]> = { mark: ["mark"], record: ["record"], export: ["export"], undo: ["unmark", "withdraw"] };
+/** Words that may name an action, and often name something else. A note is put on a mark (61.0). */
 const NAMES: ReadonlyArray<readonly [Named, string]> = [
   ["undo", String.raw`\bun(?:do|-?mark|-?highlight)|\b(?:remov|delet|eras|clear|withdraw|retract)|\bget rid of|\btake\b.*\b(?:back|off|away)\b|撤[销回掉]|取消|去[掉除]|清[除掉空]|删|移除|[擦抹]掉|不要了`],
-  ["mark", String.raw`\b(?:highlight|underlin|flag)|\bmark(?:s|ed|ing)?\b|(?<![招投中商指目坐达])标(?![的准题书识签价段])|高亮|(?<![计规策])划(?!分|转|拨)|圈|画`],
-  ["record", String.raw`\brecord|\b(?:note|write|jot)\b.*\bdown\b|\bnote of\b|(?<!登|忘|标|笔)记(?!得|者)|[存写录][入到进]`],
-  ["export", String.raw`\bexport|\bsave\b.*\b(?:as|pdf|file)\b|导出|[另保]存[为成]`],
+  ["mark", String.raw`\b(?:highlight|underlin|flag)|\bmark(?:s|ed|ing)?\b|(?<![招投中商指目坐达])标(?![的准题书识签价段])|高亮|(?<![计规策])划(?!分|转|拨)|圈|画|批注|[加写贴留做][^的]{0,4}(?:备注|注释|便签)|\bannotat|\bbookmark\s+(?:this|that|it|the|page)\b|\b(?:put|add|leave|attach|make)\b.*\b(?:an?|another)\s+(?:\w+\s+)?(?:note|comment|box)\b`],
+  ["record", String.raw`\brecord|\b(?:note|write|jot)\b.*\bdown\b|\bnote of\b|(?<!登|忘|标|笔)记(?!得|者)|[存写录放][入到进]|收藏(?![品家馆])|\b(?:save|keep)\s+(?:this|that|these|those)\b(?!.*\b(?:as|pdf|file)\b)|\b(?:to|in)\s+(?:my|the)\s+(?:notes|record)\b`],
+  ["export", String.raw`\bexport|\b(?:save|download)\b.*\b(?:as|pdf|file)\b|导出|[另保]存[为成]|下载[为成到下]|生成[^的]{0,6}(?:PDF|文件)`],
 ];
 /** "The same for clause 10": a request only after one. */
 const AGAIN = /\b(?:same|again|likewise|as well|too)\b|同样|一样|照|也.{0,2}这[样么]|再[来做]/i;
@@ -25,7 +27,10 @@ const AGAIN = /\b(?:same|again|likewise|as well|too)\b|同样|一样|照|也.{0,
 /** Not to do it: before the name, or right after it. A request that has a "not" in it may be taken for one, and is then only not followed up. */
 const NOT = String.raw`(?:\b(?:not|never|no(?!-)|nothing|none|neither|nor|without|avoid|refrain|skip|stop|rather|hold off|dont|(?:leave|keep) (?:the|those|these|your|my|them|it|all))\b|n['’]t\b(?! forget)|(?<!n['’]t |not )\bforget)`;
 const NOT_AFTER = String.raw`(?:\w*\s+(?:nothing|none|no(?!-)|neither)\b|.*\bmyself\b)`;
-const NOT_ZH = "(?:(?<![分特区级类个])别(?![的人忘])|不(?![忘妨对错]|好意思)|勿|免|没(?!错)|无[需须]|停止|禁止|暂|谁[让叫]|自己|保留|留着)";
+// 不 and 免 open the names of clauses too: 标出免责条款, 高亮不可抗力条款 were taken for refusals (61.0).
+const NOT_ZH = "(?:(?<![分特区级类个])别(?![的人忘])|(?<!能)不(?=[要用必需须想许准得能应再做去给把将帮急劳]|希望|喜欢|(?:标|高亮|划|圈|画|记|导出|保存|收藏|批注))|勿|免(?=得|了)|没(?!错)|无[需须]|停止|禁止|暂|谁[让叫]|自己|保留|留着)";
+/** What is said no to after its name ends on the no: 标注就不用了. */
+const NOT_AFTER_ZH = "(?:不(?:用|必|要|需要?|行|喜欢)|没有?必要|免|算|别)[了吧]*$";
 /** Nothing more said than no. */
 const ALL_OFF = /\bnever ?mind\b|算了|^(?:please\s+)?(?:do(?:n['’]t| not)|stop)(?: (?:that|it|please))?$|^(?:请|先|都)*(?:不要|不用|不必|别)了?$/i;
 
@@ -36,7 +41,31 @@ function refuses(clause: string, name: string): boolean {
   if (!/\p{Script=Han}/u.test(clause)) return new RegExp(`${NOT}.*(?:${name})|(?:${name})${NOT_AFTER}`, "i").test(clause);
   // What stands between 把 and the verb is what it is done to: 把不合理的条款标出来.
   const bare = clause.replace(/能不能|可不可以|要不要/g, "").replace(new RegExp(`[把将].*?(?=${name})`, "i"), "");
-  return new RegExp(`${NOT_ZH}[^的]*(?:${name})|(?:${name})[^的]*${NOT_ZH}[^的]*$`, "i").test(bare);
+  return new RegExp(`${NOT_ZH}[^的]*(?:${name})|(?:${name})[^的]*${NOT_AFTER_ZH}`, "i").test(bare);
+}
+
+/** A question, which may be about marks and records, and not a request put as one: "can you…", "what about…", 能不能. */
+const QUESTION = /^(?:and |so |but )?(?:what|which|who|whose|when|where|why|how|does|do|did|is|are|was|were|has|have)\b(?! about\b| don['’]t you\b)|^(?!.*(?:请|帮|把|给我|麻烦|能不能|能否|可不可以|可以.*吗|标出|标注|标一|导出|收藏)).*(?:什么|多少|哪|谁|为何|怎么|怎样|如何|是否|是不是|有没有|多久|几[个条年月天次]|吗$)/i;
+
+/** What `words` name to be done, which of it they ask for outright, and which they say not to do. */
+function readWords(words: string, again: boolean): Record<"named" | "asked" | "refused", Set<Named>> {
+  const [named, asked, refused] = [new Set<Named>(), new Set<Named>(), new Set<Named>()];
+  let no = false;
+  for (const clause of clausesOf(words)) {
+    if (ALL_OFF.test(clause)) return { named: new Set(), asked: new Set(), refused: new Set(NAMES.map(([action]) => action)) };
+    const here = NAMES.filter(([, name]) => new RegExp(name, "i").test(clause));
+    const not = here.filter(([, name]) => (no && /\bn?or\b|或/i.test(clause)) || refuses(clause, name));
+    no = not.length > 0;
+    for (const [action] of not) refused.add(action);
+    // "Remove the marks" asks for no mark.
+    const [first] = here;
+    for (const [action] of first?.[0] === "undo" ? [first] : here) {
+      named.add(action);
+      if (!QUESTION.test(clause)) asked.add(action);
+    }
+    if (again && here.length === 0 && AGAIN.test(clause) && !new RegExp(`${NOT}|${NOT_ZH}`, "i").test(clause)) named.add("mark").add("record");
+  }
+  return { named, asked, refused };
 }
 
 /**
@@ -44,21 +73,17 @@ function refuses(clause: string, name: string): boolean {
  * is never followed by asking the model whether it was a request. `again` and `undo`: there is something done, to do again or take back.
  */
 export function mayAskFor(words: string, { again = false, undo = true } = {}): Named[] {
-  const named = new Set<Named>();
-  const refused = new Set<Named>();
-  let no = false;
-  for (const clause of clausesOf(words)) {
-    if (ALL_OFF.test(clause)) return [];
-    const here = NAMES.filter(([, name]) => new RegExp(name, "i").test(clause));
-    const not = here.filter(([, name]) => (no && /\bn?or\b|或/i.test(clause)) || refuses(clause, name));
-    no = not.length > 0;
-    for (const [action] of not) refused.add(action);
-    // "Remove the marks" asks for no mark.
-    const [first] = here;
-    for (const [action] of first?.[0] === "undo" ? [first] : here) named.add(action);
-    if (again && here.length === 0 && AGAIN.test(clause) && !new RegExp(`${NOT}|${NOT_ZH}`, "i").test(clause)) named.add("mark").add("record");
-  }
+  const { named, refused } = readWords(words, again);
   return [...named].filter((a) => !refused.has(a) && (undo || a !== "undo"));
+}
+
+/**
+ * What the reader has asked for by name (61.0), after `words`: `before` was still to be done when they said them. Kept to
+ * what is surely a request, for it is told as one: "which records must be kept?" names an action too.
+ */
+export function stillAsked(before: readonly Named[], words: string): Named[] {
+  const { asked, refused } = readWords(words, false);
+  return [...new Set([...before, ...asked])].filter((a) => !refused.has(a));
 }
 
 // Chinese says a thing is done with 已 before the verb or 了 after it. "我建议标注", "我会导出" and "我没有标注" say it is not.

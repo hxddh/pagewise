@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai";
-import { claimedActions, doneBy, INVERSE, mayAskFor, triedBy, type AskedAction } from "./asked-action";
+import { claimedActions, DONE_AS, doneBy, INVERSE, mayAskFor, stillAsked, triedBy, type AskedAction, type Named } from "./asked-action";
 import { taskInText } from "./asked-task";
 import { isAppNote } from "./citation-fixes";
 import { hasContentWords } from "./content-words";
@@ -68,8 +68,11 @@ export function runActions(path: string | null, { question, resumed, doneBefore 
   let topic = "";
   let acted = false;
   const failed = new Set<AskedAction>();
+  /** What they asked for by name that no tool has done (61.0). */
+  let undone: Named[] = [];
   const hear = (words: string) => {
     latest = readersOwn(words);
+    undone = stillAsked(undone, latest);
     if (hasContentWords(words)) topic = words;
     acted = false;
     failed.clear();
@@ -79,6 +82,7 @@ export function runActions(path: string | null, { question, resumed, doneBefore 
     acted = true;
     done.add(action);
     failed.delete(action);
+    undone = undone.filter((named) => !DONE_AS[named].includes(action));
   };
   hear(question);
   for (const part of resumed) {
@@ -108,6 +112,7 @@ export function runActions(path: string | null, { question, resumed, doneBefore 
       if (!results.some(Boolean)) for (const action of (toolCalls ?? []).map(triedBy)) if (action) failed.add(action);
       results.forEach(did);
     },
+    undone: () => undone,
     /** What the reader is to be told is not done: what `written` says was, and what was asked for, tried, and failed. */
     notDone: (written: string): AskedAction[] => [...new Set([...claimedActions(written).filter(untrue), ...(mayAsk().length > 0 ? failed : [])])],
   };
