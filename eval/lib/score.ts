@@ -11,6 +11,7 @@ import { citationLevel } from "../../src/lib/trust-level";
 import { answerSentences, numbersInEvidence, sentenceState } from "../../src/lib/answer-sentences";
 import { resolveCitation, withClaim, type CitationCheck, type CitationStatus } from "../../src/lib/citation-check";
 import type { PageRuns } from "../../src/lib/finding-anchors";
+import { bearsOut } from "../../src/lib/quote-support";
 import { isUncitedFactualAnswer } from "../../src/lib/run-citation-check";
 import type { DumpDoc } from "./corpus";
 import { QUESTIONS, containsFact, type Fact, type QuestionKind } from "../questions";
@@ -53,6 +54,9 @@ export interface Score {
   located: number;
   mismatch: number;
   unfound: number;
+  /** Of the quotes found on their page after a sentence: those whose own words say what it says (61.0). */
+  judged: number;
+  supported: number;
   unreadable: number;
   outOfRange: number;
   /** Answers with a right page to cite: not failed, not a "none" question (24.0). */
@@ -127,7 +131,7 @@ function sentenceScore(answer: string, checks: Checks, doc: DumpDoc): Pick<Score
 }
 
 export async function score(recs: Recording[], docs: Map<string, DumpDoc>): Promise<Score> {
-  const s: Score = { answers: 0, errors: 0, cited: 0, citations: 0, malformed: 0, uncitedFactual: 0, corrections: 0, quoted: 0, located: 0, mismatch: 0, unfound: 0, unreadable: 0, outOfRange: 0, paged: 0, rightPage: 0, pageNotRead: 0, noCitation: 0, wrongPage: 0, meanSteps: 0, sentences: 0, marked: 0, verified: 0, unchecked: 0, numbers: 0 };
+  const s: Score = { answers: 0, errors: 0, cited: 0, citations: 0, malformed: 0, uncitedFactual: 0, corrections: 0, quoted: 0, located: 0, mismatch: 0, unfound: 0, judged: 0, supported: 0, unreadable: 0, outOfRange: 0, paged: 0, rightPage: 0, pageNotRead: 0, noCitation: 0, wrongPage: 0, meanSteps: 0, sentences: 0, marked: 0, verified: 0, unchecked: 0, numbers: 0 };
   let steps = 0;
   for (const r of recs) {
     const doc = docs.get(r.doc);
@@ -163,6 +167,12 @@ export async function score(recs: Recording[], docs: Map<string, DumpDoc>): Prom
       const st = statusOf(c, checks, doc, r.answer);
       if (st === "tooShort") continue;
       s.quoted += 1;
+      const claim = claimBefore(r.answer, c.index).trim();
+      // What only leads in to a list says nothing a quote could support.
+      if ((st === "located" || st === "mismatch") && claim && !/[:：]$/.test(claim)) {
+        s.judged += 1;
+        if (st === "located" && bearsOut(claim, c.quote, c.pages.map((p) => doc.pages[p - 1]?.text ?? "").join("\n"))) s.supported += 1;
+      }
       if (st === "located") s.located += 1;
       else if (st === "mismatch") s.mismatch += 1;
       else if (st === "unreadable") s.unreadable += 1;
@@ -365,6 +375,7 @@ export async function againstBaseline(now: Run, then: Run, docs: Map<string, Dum
     return {
       "answers with a citation": pct(s.cited, s.answers),
       "quotes found where cited": `${pct(s.located, s.quoted)} (${s.located}/${s.quoted})`,
+      "quotes that support their sentence": `${pct(s.supported, s.judged)} (${s.supported}/${s.judged})`,
       "cited the right page": `${pct(s.rightPage, s.paged)} (${s.rightPage}/${s.paged})`,
       "no citation / wrong page / page not read": `${s.noCitation} / ${s.wrongPage} / ${notRead(s, recs)}`,
       "facts stated": pct(k.facts, k.withFacts),

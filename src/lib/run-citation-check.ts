@@ -8,9 +8,11 @@ import {
 import { checkCitation, comparedText, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { applyCitationMoves } from "./answer-markdown";
-import { quoteLines, sameSubject, type CitationMove } from "./citation-fixes";
+import { quoteLines, type CitationMove } from "./citation-fixes";
+import { docCache } from "./doc-cache";
 import { excerptAround } from "./passage-excerpt";
 import { quotedData } from "./prompt-fence";
+import { bearsOut } from "./quote-support";
 import { foldTerm, tokenize } from "./ranked-search";
 import type { Compared } from "./second-reading-prompt";
 import { claimedWords } from "./trust-text";
@@ -24,7 +26,7 @@ export {
   isMissingCitationCheckMessage,
   applyCitationFixes,
   fixCitations,
-  withoutActionReplies,
+  answerParts,
   withoutFixLines,
   replaceSentence,
   type CitationFixOutcome,
@@ -57,21 +59,33 @@ export interface CitationProblem {
 }
 
 /**
- * Answers that explicitly state the document does not contain the answer: no
- * citation expected. The FALLBACK since v44 — the model marks such a sentence
- * with `〔—〕` itself, in any language; this English
- * and Chinese pattern only catches a model that did not.
+ * Answers that say in words that the document does not have it: no citation expected. The FALLBACK since v44 — the
+ * model marks such a sentence with `〔—〕` itself, in any language; these English and Chinese patterns only catch a model
+ * that did not. Of the document, or of looking in it (61.0): "the Supplier does not provide insurance" and "has no
+ * liability" are what it says.
  */
+const DOC = String.raw`(?:document|text|pdf|contract|agreement|file|paper|report|licen[cs]e|article|policy|manual|section|clause|pages?)`;
+const PART = String.raw`(?:mention|information|record|provision|clause|section|reference|statement|details?|description|indication)s?`;
+const DOC_ZH = "(?:文档|合同|协议|文件|条款|文中|文本|原文|本文|全文|论文|报告)";
+const PART_ZH = "(?:条款|约定|规定|内容|信息|说明|记载|描述|表述)";
 const REFUSAL_ANSWER_RE = new RegExp(
   [
-    String.raw`(?:does\s+not|doesn['’]t|do\s+not)\s+(?:\w+ly\s+)?(?:mention|state|specify|contain|include|address|provide|discuss|define|say)`,
-    String.raw`not\s+(?:mentioned|stated|specified|found|included|addressed|provided|present)\s+in\s+(?:the\s+)?(?:document|text|pdf|contract|file)`,
-    String.raw`no\s+(?:mention|information|record|provision|clause)\s+(?:of|about|regarding|in\s+the)`,
+    String.raw`(?:does\s+not|doesn['’]t|do\s+not)\s+(?:\w+ly\s+)?(?:mention|state|specify|address|discuss|define|say)`,
+    String.raw`\b(?:${DOC}|author|information)\b(?:[^.\n]|\.(?=\S)){0,160}(?:does\s+not|doesn['’]t|do\s+not)\s+(?:\w+ly\s+)?(?:contain|include|provide|name)\b`,
+    String.raw`(?:does\s+not|doesn['’]t|do\s+not)\s+(?:contain|include|provide|give)\s+(?:\w+\s+){0,2}${PART}\b`,
+    String.raw`(?:not|n['’]t)\s+(?:mentioned|stated|specified|found|included|addressed|provided|present|given|named|described)\s+(?:anywhere\s+)?in\s+(?:the\s+|this\s+)?${DOC}`,
+    String.raw`(?:\bno|n['’]t\s+any|\bnot\s+any)\s+(?:\w+\s+)?${PART}\s+(?:of|on|about|regarding|covering|that|in\s+the)\b`,
     String.raw`cannot\s+be\s+found\s+in\s+the\s+document`,
+    String.raw`\b(?:I|we)\b(?:\s+\w+)?\s*(?:could|can|did|was|were|am|are)?\s*(?:not|n['’]t|unable\s+to)\s+(?:\w+ly\s+)?(?:able\s+to\s+)?(?:find|locate)|\b(?:I|we)(?:['’]ve|\s+have)?\s+found\s+(?:no|nothing)\b`,
+    String.raw`\b(?:is|are|remains?)\s+silent\s+(?:on|about|as\s+to|regarding)\b|\bnothing\s+in\s+(?:the|this)\s+${DOC}\b|\b${DOC}\s+never\s+(?:says?|states?|mentions?|names?|specif\w+)`,
+    String.raw`(?:^|[.!?\n]\s*)No\s[^.\n]{2,60}\s(?:is|are|was|were)\s+(?:named|stated|specified|mentioned|defined|indicated|set\s+out)\b`,
     "文中未提及",
     "未在(?:文档|合同|原文)中(?:提及|出现|找到|规定)",
     // 58.0: 约定 is what a contract does. With 的 after it, it names a matter and denies nothing.
     "(?:没有|(?:文档|合同|协议|文件|条款)(?:中)?(?:并)?未|并未|未作|未做)(?:出|任何|明确|具体|直接|单独|专门|另行){0,2}(?:提及|提到|说明|规定|约定|载明|涉及|包含|列出|找到|记载)(?!的)",
+    `没有(?:任何)?(?:相关的?|(?:关于|有关|涉及)[^。，；\\n]{1,24})${PART_ZH}`,
+    `${DOC_ZH}[中里内]?[^。，；\\n]{0,8}(?:没有?|未)(?:写|说|提|讲)(?!的)|${DOC_ZH}[^。；\\n]{0,10}(?:沉默|只字未提)`,
+    `(?:${DOC_ZH}|我)[^。，；\\n]{0,10}(?:[找查]不到|未能?[找查]到|没能?[找查]到)|(?:[找查]不到|未[找查]到|未见)[^。，；\\n]{0,16}${PART_ZH}`,
   ].join("|"),
   "i",
 );
@@ -92,6 +106,8 @@ const SENTENCE_BREAK = /[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/;
 export function absencesIn(answer: string): string[] {
   return answer
     .replace(notInDocumentRe(), "⁣")
+    // Written after the full stop, it is that sentence's (61.0): "No court is named. 〔—〕"
+    .replace(/([。！？!?.])[ \t]*⁣/g, "⁣$1")
     .replace(/〔[^〔〕]*〕/g, "〔〕")
     .split(SENTENCE_BREAK)
     .map((s) => s.trim())
@@ -207,13 +223,15 @@ export function missingCitationsMessage(sentences: readonly string[]): string {
 }
 
 /**
- * The lines that answer such a note, each with only the quotes that bear its sentence out (59.0): on their page, about
- * the same thing, and against nothing it says, with no figure of its own they leave open. Checked by the rules alone.
+ * The lines that answer such a note, each with only the quotes that bear its sentence out (59.0): on their page, saying
+ * what it says (`quote-support.ts`), and against nothing in it, with no figure of its own they leave open. None, and the
+ * sentence stays without. Checked by the rules alone.
  */
 export async function quotesThatHold(path: string, totalPages: number, sentences: readonly string[], reply: string): Promise<CitationMove[] | null> {
   const lines = quoteLines(reply, sentences);
   if (!lines) return null;
   const { citationMoves } = await import("./citation-moves");
+  const pageText = (pages: readonly number[]) => docCache.getPages(path).filter((p) => pages.includes(p.page)).map((p) => p.text).join("\n");
   return Promise.all(lines.map(async ({ line, n, marks }) => {
     const claim = sentences[n - 1]!.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "");
     const written = `${claim} ${marks}`;
@@ -221,7 +239,7 @@ export async function quotesThatHold(path: string, totalPages: number, sentences
     const held = await Promise.all(extractCitations(said).map(async (c) => {
       if (!c.quote || quoteTooLong(c.quote)) return [];
       const read = withClaim(await checkCitation(path, totalPages, c), claim, c.quote, path, coCitationsBefore(said, c.index));
-      const bears = read?.status === "located" && !read.unsettled?.length && sameSubject(claim, `${c.quote} ${read.passage ?? ""}`);
+      const bears = read?.status === "located" && !read.unsettled?.length && bearsOut(claim, c.quote, pageText(c.pages));
       return bears ? [c.raw] : [];
     }));
     return { raw: line, fixed: held.flat().length > 0 ? `${n} → ${held.flat().join(" ")}` : "", page: 0 };

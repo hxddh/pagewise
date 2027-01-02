@@ -8,7 +8,7 @@ import {
   openTask,
   type ChecklistTask,
   endChecklistTask,
-  MAX_RELAY_LEGS,
+  relayLegs,
   pagesCovered,
   setChecklistRelay,
   subscribeChecklistTasks,
@@ -83,7 +83,7 @@ export function ChecklistTaskStrip({
       {task.relay && open.length > 0 && (
         // The run continues itself (47.0): which part this is, and the way to stop at the end of it.
         <p className="checklist-task-coverage" role="status">
-          {t("checklistTask.relaying", { leg: task.relay.leg, max: MAX_RELAY_LEGS })}{" "}
+          {t("checklistTask.relaying", { leg: task.relay.leg, max: relayLegs(task) })}{" "}
           <Button variant="ghost" size="sm" onClick={() => setChecklistRelay(path, undefined)}>
             {t("checklistTask.relayStop")}
           </Button>

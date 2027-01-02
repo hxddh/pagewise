@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { claimedActions, doneBy, mayAskFor, triedBy } from "./asked-action";
+import { claimedActions, doneBy, mayAskFor, stillAsked, triedBy } from "./asked-action";
 
 const claimedAction = (answer: string) => claimedActions(answer)[0] ?? null;
 
@@ -125,6 +125,39 @@ describe("words that may ask for something, and nothing done (60.0)", () => {
     expect(notDone()).toBeUndefined();
   });
 
+  it("keeps what was asked for by name and not done, whatever the answer says (61.0)", async () => {
+    const left = () => (createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[] }).notDone;
+    const silent = run("标出所有免责条款，并把结论记录下来");
+    await silent.step({ text: said });
+    await silent.step({ text: "〔—〕" });
+    expect(left()).toEqual(["mark", "record"]);
+    await silent.step(marked);
+    await silent.step({ text: "One is marked." });
+    expect(left()).toEqual(["record"]);
+    // Words lit for a look are no mark, and a question is no request.
+    const lit = run("Highlight the fee");
+    await lit.step(call("show", { page: 1, quote: "x" }, { shown: true, highlighted: true }));
+    await lit.step({ text: said });
+    expect(left()).toEqual(["mark"]);
+    // Of marks there are none to take back, and one that is there still is.
+    await run("Remove the highlights").step({ text: said });
+    expect(left()).toBeUndefined();
+    await run("Which records must be kept?").step({ text: said });
+    expect(left()).toBeUndefined();
+  });
+
+  it.each([
+    ["Actually, don't highlight it", undefined],
+    ["算了", undefined],
+    ["In plain words, please.", ["mark"]],
+    ["And record it", ["mark", "record"]],
+  ])("holds to it through what is said next: %s", async (words, left) => {
+    const { step } = run("Highlight the payment clause");
+    await steer(words);
+    await step({ text: said });
+    expect((createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[] }).notDone).toEqual(left);
+  });
+
   it("has nothing done that was only said, and tells the reader", async () => {
     const { step, asked } = run("付款期限是多久？");
     await step({ text: '买方在三十日内付款〔p2 "within thirty days"〕。我已将该条款标出。' });
@@ -244,6 +277,25 @@ describe("words that may ask for something", () => {
     expect(mayAskFor(`Mark it. Record it. Export it.\n\n${words}`).length).toBeLessThan(3);
   });
   it.each(NOT_REFUSALS)("%s", (words) => expect(mayAskFor(words)).not.toEqual([]));
+  // 61.0: what is to be marked has a "not" in its name; a note, and keeping and downloading, are asked for in words of their own.
+  it.each([
+    ["标出所有免责条款", "mark"], ["高亮免责条款", "mark"], ["标出不可抗力条款", "mark"], ["标出不合理条款", "mark"], ["不可抗力条款标出来", "mark"], ["免责条款都标出来", "mark"],
+    ["请标出甲方无需承担责任之处", "mark"], ["画出没有上限违约金条款", "mark"], ["给这段加个批注", "mark"], ["贴个便签在第3页", "mark"], ["Put a note on clause 3", "mark"],
+    ["Annotate the payment terms", "mark"], ["Bookmark page 4", "mark"], ["收藏这条结论", "record"], ["Save this conclusion", "record"], ["Add this to my notes", "record"],
+    ["Keep this for later", "record"], ["下载成PDF", "export"], ["生成一份PDF给我", "export"], ["Save this as a PDF", "export"],
+  ])("asks for it: %s", (words, action) => {
+    expect(mayAskFor(words)).toEqual([action]);
+    expect(stillAsked([], words)).toEqual([action]);
+  });
+  it.each(["不要标出免责条款", "别高亮不可抗力条款", "免责条款不要标", "标注没必要", "先不急着标注", "我不喜欢高亮", "标注先别", "不可抗力条款就别标了", "不要加批注", "别收藏", "不用下载成PDF", "Don't put a note on clause 3", "Do not annotate it", "Don't save this conclusion"])("and is refused: %s", (words) => {
+    expect(mayAskFor(words)).toEqual([]);
+    expect(stillAsked(["mark", "record", "export"], words).length).toBeLessThan(3);
+  });
+  it.each(["Who may terminate?", "Which note explains the revenue?", "Which clause takes away my rights?", "软件可以下载几次？", "收藏品归谁所有？"])("asks for nothing: %s", (words) => expect(mayAskFor(words)).toEqual([]));
+  it.each(["Which records must be kept?", "How is the contract price marked up?", "What does it say about removing the marks?", "甲方要保存哪些记录？", "合同什么情况下可以取消？", "标记物的半衰期是多少？"])("is not sure to be a request: %s", (words) =>
+    expect(stillAsked([], words)).toEqual([]));
+  it.each(["Can you highlight the fee?", "What about highlighting the fee?", "能不能把风险标出来？", "标出哪些条款对我方不利"])("is one, put as a question: %s", (words) => expect(stillAsked([], words)).toEqual(["mark"]));
+
   it.each(["Do that again for section 5", "Same for clause 10", "第十条也照这样做", "第5节也同样处理"])("once something was done, %s", (words) => {
     expect(mayAskFor(words)).toEqual([]);
     expect(mayAskFor(words, { again: true })).not.toEqual([]);

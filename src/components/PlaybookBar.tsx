@@ -3,11 +3,11 @@ import { ClipboardList, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import {
   BUILTIN_PLAYBOOKS,
-  buildPlaybookPrompt,
   parseCustomPlaybook,
 } from "../lib/playbooks";
 import { taskOf, type AskedTask } from "../lib/asked-task";
-import { startChecklistTask } from "../lib/checklist-task";
+import { activeFindings } from "../lib/finding-store";
+import { launchPrompt, startChecklistTask } from "../lib/checklist-task";
 import type { Playbook } from "../lib/playbooks";
 import { checklistName, loadChecklists, removeChecklist, saveChecklist, type SavedChecklist } from "../lib/saved-checklists";
 import { Button } from "./ui/Button";
@@ -54,8 +54,8 @@ export function PlaybookBar({
   const runPlaybook = (pb: Playbook) => {
     if (disabled) return;
     setOpen(false);
-    startChecklistTask(path, pb, locale);
-    onRunPrompt(buildPlaybookPrompt(pb, locale), { checklist: true, task: taskOf(pb, locale, t) });
+    const task = startChecklistTask(path, pb, locale);
+    onRunPrompt(launchPrompt(task, activeFindings(path)), { checklist: true, task: taskOf(pb, locale, t) });
   };
 
   const runChecklist = (text: string) => {
