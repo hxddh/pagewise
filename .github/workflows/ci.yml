@@ -181,7 +181,7 @@ jobs:
 
       - name: Open it and look (Linux)
         run: |
-          sudo apt-get install -y -qq webkit2gtk-driver xvfb imagemagick dbus-x11
+          sudo apt-get install -y -qq webkitgtk-webdriver xvfb imagemagick dbus-x11
           dbus-run-session -- node scripts/real-app.mjs src-tauri/target/debug/pagewise shots
 
       - name: Keep the screenshots (Linux)
