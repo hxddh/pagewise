@@ -121,12 +121,12 @@ export function parseFound(reply: string, part: readonly Slice[]): FoundPassage[
 
 function merged(found: readonly FoundPassage[]): FoundPassage[] {
   const seen = new Set<string>();
-  const quoted = new Set(found.flatMap((f) => (f.quote ? [f.page] : [])));
   return [...found]
     .sort((a, b) => a.page - b.page)
     .filter((f) => {
       const key = `${f.page}:${fold(f.quote ?? "")}`;
-      if (seen.has(key) || (!f.quote && quoted.has(f.page))) return false;
+      // A page to look at stays one beside what is quoted of it: that is another passage.
+      if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });

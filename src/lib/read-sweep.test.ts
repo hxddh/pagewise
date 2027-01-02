@@ -62,6 +62,14 @@ describe("every page read for one question (62.0)", () => {
     expect(got.hint).toContain("All 300 pages were read");
   });
 
+  it("sends the answer back to a page with one passage quoted and another only described (62.0)", async () => {
+    store.pages = [{ page: 1, text: "The Buyer may not sub-let the Goods. Consent to an assignment is at the discretion of the Supplier." }];
+    store.reply = () => "p1: The Buyer may not sub-let the Goods.\np1: assigning needs approval\np1: the vendor may refuse a transfer";
+    const { hint } = await sweepDocument("/a.pdf", 1, "May it be sublet or assigned?", NOTHING);
+    expect(hint).toContain("p1: The Buyer may not sub-let the Goods");
+    expect(hint).toContain("More that may bear on it is on pages 1: read those");
+  });
+
   it("is told what the question points at: the passage, the region's page where it has no words, this section (62.0)", async () => {
     store.pages = upTo(3).map((page) => ({ page, text: `Page ${page}: the Supplier keeps records for ${page} years after the end of the term.` }));
     const told = async (question: string, at: object) => {
