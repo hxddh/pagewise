@@ -96,3 +96,41 @@ describe("a header of evenly stepped numbers (v47.1 review P2-7)", () => {
     expect(continuedTableHeaderAcross(data, () => previous)?.back).toBe(1);
   });
 });
+
+describe("a table of words, and the notes under one (62.0)", () => {
+  /** Pages before this one, the nearest last. */
+  const before = (pages: string[]) => (back: number) => pages.at(-back);
+  const p1 = "|Party|Duty|Remedy|\n|---|---|---|\n|Seller|Deliver|Replace|\n|Buyer|Pay|Interest|";
+  const words = "|Carrier|Insure|Refund|\n|---|---|---|\n|Agent|Report|Notice|";
+  const end = "|Broker|Disclose|Damages|\n|---|---|---|\n|Bank|Hold|Release|";
+
+  it("gives no row of the page before as the header, when that page may itself go on with a table", () => {
+    const given = continuedTableHeaderAcross("|Broker|Disclose|Damages|\n|Bank|Hold|Release|", before([p1, words]));
+    expect(given?.header ?? "").not.toContain("Carrier");
+    expect(continuedTableHeaderAcross(end, before([p1, words]))?.header ?? "").not.toContain("Carrier");
+  });
+
+  it("keeps a header that is one: after a line of its own, over figures, or with no such table before it", () => {
+    const rows = "|Broker|Disclose|Damages|\n|Bank|Hold|Release|";
+    expect(continuedTableHeaderAcross(rows, before([p1, `The roles are these, in the order in which they act under it and with what each of them owes.\n${words}`]))?.back).toBe(1);
+    expect(continuedTableHeaderAcross(rows, before(["Only prose here.", words]))?.back).toBe(1);
+    expect(continuedTableHeaderAcross("|East|7|8|", before([p1, "|Region|Q1|Q2|\n|---|---|---|\n|North|1|2|"]))?.header).toContain("Region");
+  });
+
+  it("takes a row with \"n/a\" or a dash for a figure as a row", () => {
+    const years = "|Region|2023|2024|\n|---|---|---|\n|North|120|131|";
+    for (const none of ["n/a", "—", "-", "不适用", "nil"]) {
+      const middle = `|Coast|${none}|${none}|\n|---|---|---|\n|South|98|104|`;
+      expect(continuedTableHeaderAcross("|East|77|81|", before([years, middle])), none).toEqual({ header: "|Region|2023|2024|\n|---|---|---|", back: 2 });
+    }
+  });
+
+  it("looks past a long note under the table, and not past a long sentence", () => {
+    const years = "|Region|2023|2024|\n|---|---|---|\n|North|120|131|";
+    const long = "the figures are taken from the audited accounts of each of the companies and exclude discontinued operations.";
+    for (const note of [`Source: ${long}`, `* ${long}`, `(1) ${long}`, `Note: ${long}`, `注：${"本表数据均取自各公司经审计的年度财务报告，不包括已终止经营的业务。".repeat(3)}`]) {
+      expect(continuedTableHeaderAcross("|East|77|81|", before([`${years}\n\n${note}\n\n12`]))?.back, note).toBe(1);
+    }
+    expect(continuedTableHeaderAcross("|East|77|81|", before([`${years}\n\nIn the year ${long}`]))).toBeNull();
+  });
+});
