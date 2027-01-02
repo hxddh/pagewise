@@ -234,7 +234,7 @@ fn prefers_chinese(pref: Option<&str>, system: Option<&str>) -> bool {
     }
 }
 
-fn reader_prefers_chinese(app: &AppHandle) -> bool {
+pub(crate) fn reader_prefers_chinese(app: &AppHandle) -> bool {
     let pref = app
         .path()
         .app_data_dir()
