@@ -154,7 +154,9 @@ function useDrawnRows(count: number, scope: string, leaving = 0): { drawn: numbe
   useEffect(() => {
     if (!gap) return;
     const watch = new IntersectionObserver(
-      ([seen]) => {
+      (entries) => {
+        // As it is now: on a busy machine what it was before comes with it, and that alone left the rest of the list blank (62.0).
+        const seen = entries.at(-1);
         if (!seen) return;
         const top = gap.getBoundingClientRect().top;
         const each = Math.max(1, (top - gap.parentElement!.getBoundingClientRect().top) / (drawn + leaving));

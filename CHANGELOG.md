@@ -36,6 +36,7 @@ The v62 round: "read all" reads all, files that are alike are not taken for each
 ### The page and the Record
 - A table of words that runs over three pages keeps its columns' names; a note under a table ends it.
 - Searching a long Record draws only what is on the screen.
+- Scrolling fast through a long Record on a busy computer no longer ends in a blank space. 61.0.0 could stop drawing its rows there.
 
 ### A document with a password
 - **The words of a password-protected PDF that are kept beside an answer no longer reach the disk.** The passage you had selected when you asked was written with the conversation (from 52.0.0 on), and so was the nearest passage, shown where an answer says the document does not have something (from 58.0.0 on). Only their pages are now, and what was written is removed when the document is next opened.
