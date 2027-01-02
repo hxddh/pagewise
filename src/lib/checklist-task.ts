@@ -193,7 +193,11 @@ export async function moveChecklistTask(from: string, to: string, identity?: str
     if (task && !kept.some((t) => t.path === to)) {
       const moved = { ...task, path: to, ...(identity ? { identity } : {}) };
       await store.set(KEY, kept.map((t) => (t === task ? moved : t)));
-      await store.save();
+      await store.save().catch(async (err) => {
+        // As the file has it: tried again, it is written again.
+        await store.set(KEY, kept);
+        throw err;
+      });
     }
   });
   if (tasks.delete(from)) changed();

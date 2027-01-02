@@ -20,6 +20,8 @@ import {
   settleRecord,
   takeRecord,
 } from "./document-record";
+import { startChecklistTask } from "./checklist-task";
+import { BUILTIN_PLAYBOOKS } from "./playbooks";
 import { __resetDraftsForTests, draftOf, flushDrafts, loadDrafts, setDraft } from "./drafts";
 import { __resetFindingStoreForTests, addFinding, flushFindings, getFindings, loadFindings } from "./finding-store";
 import { __resetMarkStoreForTests, addMark, flushMarks, getMarks, loadMarks } from "./mark-store";
@@ -207,6 +209,26 @@ describe("a record that is parked with trouble", () => {
     files.set("/old.pdf", identity(1));
     expect((await open(doc("/old.pdf", text1))).chat).toEqual(["q1", "a1"]);
     expect(everything("/old.pdf")).toEqual(ALL);
+  });
+
+  it("moves a checklist that could not be written the first time", async () => {
+    await keptOfFirst();
+    files.set("/a.pdf", identity(1));
+    await open(doc("/a.pdf", text1));
+    startChecklistTask("/a.pdf", BUILTIN_PLAYBOOKS[0]!, "en");
+    await vi.waitFor(() => expect(disk.files.get("reader-context.json")).toContain("/a.pdf"));
+    files.set("/a.pdf", identity(2));
+    const { write } = disk;
+    let refused = 0;
+    disk.write = async (name, text) => {
+      if (name === "reader-context.json" && refused++ === 0) throw new Error("disk full");
+      return write(name, text);
+    };
+    await open(doc("/a.pdf", text2));
+    disk.write = write;
+    expect(refused).toBeGreaterThan(1);
+    const kept = disk.peek<{ checklistTasks: { path: string }[] }>("reader-context.json")!.checklistTasks;
+    expect(kept.map((t) => t.path)).toEqual([expect.stringContaining("pagewise-parked:")]);
   });
 
   it("takes what was added while it could not be read, and does not wait for itself", async () => {
