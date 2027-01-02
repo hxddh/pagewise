@@ -5,13 +5,13 @@ import { ensureRole } from "../model/roles";
 import { uncitedComparisons } from "./answer-sentences";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { answerAsShown } from "./context-echo";
-import { checkCitation, comparedText, evaluateClaimAgainstPassage } from "./citation-check";
+import { checkCitation, comparedText, evaluateClaimAgainstPassage, hardAgainst } from "./citation-check";
 import { hardToTell } from "./claim-contrasts";
 import { extractCitations } from "./citations";
 import { docCache } from "./doc-cache";
 import { getPageWiseMetadata, type PageWiseMessageMetadata, type PageWiseUIMessage } from "./message-metadata";
 import { quantities, statedIn } from "./quantities";
-import { noteReadings, readingKey, readingOf } from "./second-reading-store";
+import { clearedKey, noteReadings, readingKey, readingOf } from "./second-reading-store";
 import { addIndexUsage } from "./usage-tracker";
 import {
   COMPARE_PROMPT,
@@ -35,6 +35,8 @@ const MAX_PASSAGE = 1_600;
 const TIMEOUT_MS = 90_000;
 /** As many marked sentences to a call as are asked about again: on a processor alone each takes 12 s, one after another. */
 const MAX_AGAIN = 6;
+/** Calls at once to one model (62.0): twelve together is what a provider refuses, and a model on the reader's computer cannot do. */
+const AT_ONCE = 3;
 /** As long as an answer waits to hear whether a mark on its wording holds (57.0): the marks not heard of by then stay marks. */
 const CONFIRM_MS = 30_000;
 
@@ -56,6 +58,14 @@ function quickCall(role: Role, signal: AbortSignal, timeout: number) {
     });
 }
 
+/** `each` of every item, `AT_ONCE` at a time. */
+async function fewAtOnce<T>(items: readonly T[], each: (item: T) => Promise<void>): Promise<void> {
+  const left = [...items];
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    for (let item = left.shift(); item !== undefined; item = left.shift()) await each(item);
+  }));
+}
+
 /** Sentences asked about while their answer was being written: the reading after it takes the verdict as it is. */
 const askedAhead = new Set<string>();
 
@@ -72,7 +82,8 @@ export async function contradictionsConfirmed(items: readonly Compared[], signal
       const role = await ensureRole("quick", within);
       if (role && !within.aborted) {
         const ask = quickCall(role, within, CONFIRM_MS);
-        await Promise.all(open.map(async (i) => {
+        await fewAtOnce(open, async (i) => {
+          if (within.aborted) return;
           const said = await ask(COMPARE_PROMPT, compareRequest(items[i]!), COMPARE_TOKENS).catch(() => null);
           if (!said) return;
           addIndexUsage(said.usage);
@@ -82,7 +93,7 @@ export async function contradictionsConfirmed(items: readonly Compared[], signal
           const key = readingKey(items[i]!.claim, items[i]!.passage);
           askedAhead.add(key);
           noteReadings({ [key]: verdict });
-        }));
+        });
       }
     }
   } catch {
@@ -92,7 +103,7 @@ export async function contradictionsConfirmed(items: readonly Compared[], signal
 }
 
 /** The sentences of `texts` whose quotes were found, each with the passage it is compared with, a call's worth at a time. */
-async function toCompare(path: string, totalPages: number, texts: readonly string[], whole: string): Promise<{ batches: Compared[][]; total: number; known: Record<string, boolean> }> {
+async function toCompare(path: string, totalPages: number, texts: readonly string[], whole: string): Promise<{ batches: Compared[][]; hard: Compared[]; total: number; known: Record<string, boolean> }> {
   /** Uncited comparisons, unless a page of the document states their figures: the passages cited are not all it says. */
   const uncited = (): Compared[] => {
     const found = uncitedComparisons(path, whole);
@@ -116,9 +127,14 @@ async function toCompare(path: string, totalPages: number, texts: readonly strin
       const claim = claimBefore(text, c.index);
       const passage = checks[i] && comparedText(checks[i]!, claim, path, coCitationsBefore(text, c.index));
       if (!passage) return;
-      const key = readingKey(claim, passage);
+      const hard = hardAgainst(checks[i]!, claim, c.quote, path, coCitationsBefore(text, c.index));
+      const key = (hard ? clearedKey : readingKey)(claim, passage);
       if (seen.has(key)) return;
       seen.add(key);
+      if (hard) {
+        items.push({ claim, passage, hard });
+        return;
+      }
       const read = askedAhead.has(key) ? readingOf(claim, passage) : undefined;
       if (read !== undefined) {
         known[key] = read;
@@ -133,7 +149,8 @@ async function toCompare(path: string, totalPages: number, texts: readonly strin
     seen.add(readingKey(item.claim, item.passage));
     items.push(item);
   }
-  return { batches: inCalls(items.filter((x) => x.passage.length <= MAX_PASSAGE)), total: seen.size, known };
+  const fits = items.filter((x) => x.passage.length <= MAX_PASSAGE);
+  return { batches: inCalls(fits.filter((x) => !x.hard)), hard: fits.filter((x) => x.hard).slice(0, MAX_AGAIN), total: seen.size, known };
 }
 
 /** The sentences as calls carry them, those the rules tell least of first (59.0): a long answer is not read to its end. Never in more calls than as they stand. */
@@ -175,11 +192,11 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
     const texts = answer.parts.flatMap((p) => (p.type === "text" && p.text.includes("〔") ? [answerAsShown(p.text)] : []));
     // As the footer reads the answer: whole, so that both compare the same words.
     const whole = answerAsShown(answer.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n")).trim();
-    const { batches, total, known } = await toCompare(path, totalPages, texts, whole);
+    const { batches, hard, total, known } = await toCompare(path, totalPages, texts, whole);
     if (signal.aborted) return;
     const left = (said: Record<string, boolean>) => total - Object.keys(said).length;
     if (Object.keys(known).length > 0) save(answer.id, { secondReading: known, secondReadingLeft: left(known) });
-    if (batches.length === 0) return;
+    if (batches.length + hard.length === 0) return;
     const role = await ensureRole("quick", signal);
     if (!role || signal.aborted) return;
     const call = quickCall(role, signal, TIMEOUT_MS);
@@ -200,17 +217,30 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
       // One sentence to a call: six together is what makes a small model mark a right one.
       const asked = marked.slice(0, again);
       again -= asked.length;
-      await Promise.all(asked.map(async (i) => {
+      await fewAtOnce(asked, async (i) => {
         const said = await ask(COMPARE_PROMPT, compareRequest(items[i]!), COMPARE_TOKENS).catch(() => "");
         if (parseCompared(said) === false) wrong[i] = false;
         else if (items[i]!.worked && parseCompared(said)) {
           const worked = await ask(WORK_PROMPT, compareRequest(items[i]!), COMPARE_TOKENS).catch(() => "");
           if (parseCompared(worked) === false) wrong[i] = false;
         }
-      }));
+      });
       const said: Record<string, boolean> = {};
       wrong.forEach((w, i) => {
         if (w !== null) said[readingKey(items[i]!.claim, items[i]!.passage)] = w;
+      });
+      return said;
+    };
+    // What the page itself is against stays marked unless the model, asked of it alone and then to work it out, finds it
+    // right both times (62.0). No answer is no such thing, and is not kept as one.
+    const readHard = async (items: Compared[]): Promise<Record<string, boolean>> => {
+      const said: Record<string, boolean> = {};
+      await fewAtOnce(items, async (x) => {
+        let wrong: boolean | null = false;
+        for (const prompt of [COMPARE_PROMPT, WORK_PROMPT]) {
+          if (wrong === false) wrong = signal.aborted ? null : parseCompared(await ask(prompt, compareRequest(x), COMPARE_TOKENS).catch(() => ""));
+        }
+        if (wrong !== null) said[clearedKey(x.claim, x.passage)] = wrong;
       });
       return said;
     };
@@ -218,10 +248,10 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
     // kept as it comes, so a call that fails, or a new question, takes only its own sentences with it.
     const spent = getPageWiseMetadata(answer);
     let said = known;
-    for (const items of batches) {
-      const verdicts = await readBatch(items).catch(() => null);
+    for (const items of [...(hard.length > 0 ? [hard] : []), ...batches]) {
+      const verdicts = await (items === hard ? readHard(items) : readBatch(items)).catch(() => null);
       if (signal.aborted) return;
-      if (!verdicts) continue;
+      if (!verdicts || Object.keys(verdicts).length === 0) continue;
       said = { ...said, ...verdicts };
       noteReadings(verdicts);
       // One of the answer's side calls: in the totals, and in what is taken off them to show the answer's own.

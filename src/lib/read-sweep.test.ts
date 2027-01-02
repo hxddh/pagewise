@@ -130,7 +130,7 @@ describe("every page read for one question (62.0)", () => {
     off();
     expect(store.asked.length).toBeGreaterThan(2);
     expect(reads.filter((n) => n === 1)).toHaveLength(1);
-    expect(got.hint).toContain("p1: The fee is 5%.");
+    expect(got.hint).toContain("p1: The fee is 5%");
   });
 
   it("what cannot be read is said, and not offered again", async () => {
@@ -151,17 +151,28 @@ describe("every page read for one question (62.0)", () => {
   });
 });
 
+it("a line that is not the page's words throughout is found by its longest clause", () => {
+  const part = [{ page: 7, text: "8.1 乙方应在设备安装调试期间为甲方操作人员提供不少于十六学时的现场操作培训，为甲方设备管理人员提供培训。" }];
+  expect(parseFound("p7: 根据8.1条，乙方应在设备安装调试期间为甲方操作人员提供不少于十六学时的现场操作培训；共十六学时", part)).toEqual([
+    { page: 7, quote: "乙方应在设备安装调试期间为甲方操作人员提供不少于十六学时的现场操作培训" },
+  ]);
+});
+
 describe("what a part's reply found", () => {
   const part = [{ page: 12, text: "乙方不得转租\n本设备。租期三年。" }, { page: 13, text: "The fee is 5%." }];
   it.each([
     ["NONE", []],
     ["none.", []],
     ["p12: 乙方不得转租本设备", [{ page: 12, quote: "乙方不得转租 本设备" }]],
-    ["- 第12页：“租期三年。”", [{ page: 12, quote: "租期三年。" }]],
+    ["- 第12页：“租期三年。”", [{ page: 12, quote: "租期三年" }]],
     ["〔p13〕 \"the FEE is 5%\"", [{ page: 13, quote: "The fee is 5%" }]],
     ["p13: 租期三年", [{ page: 12, quote: "租期三年" }]],
     ["p13: The fee is five percent", [{ page: 13 }]],
     ["p99: made up", null],
+    // As a small model writes it: no page, and its own full stop.
+    ["乙方不得转租。", [{ page: 12, quote: "乙方不得转租" }]],
+    ["p12: 租期三年。and so the fee is five percent", [{ page: 12 }]],
+    ["The fee is 5% of all that is delivered", null],
     ["p12: NONE\np13: NONE", []],
     ["Sure, here it is.", null],
     ["", null],

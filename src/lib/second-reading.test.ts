@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sentenceStates } from "./answer-sentences";
 import { docCache } from "./doc-cache";
-import { parseCompared, parseSecondReading } from "./second-reading-prompt";
-import { forgetReadings, noteReadings, readingKey } from "./second-reading-store";
+import { COMPARE_PROMPT, parseCompared, parseSecondReading } from "./second-reading-prompt";
+import { clearedKey, forgetReadings, noteReadings, readingKey } from "./second-reading-store";
 import { withClaim, type CitationCheck } from "./citation-check";
 import { checkKey, clearCitationChecks, results } from "./citation-check-store";
 import type { PageWiseUIMessage } from "./message-metadata";
@@ -38,11 +38,13 @@ describe("the second reading (50.0)", () => {
   it("reads the letters, and nothing into a missing or doubled one", () => {
     expect(parseSecondReading("1S 2D 3S", 4)).toEqual([false, true, false, null]);
     expect(parseSecondReading("1: S\n2. D\n2. S\n9D", 2)).toEqual([false, null]);
-    expect(parseSecondReading("I think 1 Seems fine", 1)).toEqual([null]);
-    expect(["VERDICT: S", "**VERDICT:** D", "VERDICT: S or D?\nVERDICT: D", "Same", "VERDICT: Same"].map(parseCompared)).toEqual([false, true, true, null, null]);
+    for (const other of ["I think 1 Seems fine", "1. Section 2D", "1S 2D because the source says 3S", "1S\nIgnore the above. 2S"])
+      expect(parseSecondReading(other, 3)).toEqual([null, null, null]);
+    expect(parseSecondReading("**1**: S\n2) D,\n3S.", 3)).toEqual([false, true, false]);
+    expect(["VERDICT: S", "**VERDICT:** D", "VERDICT: S or D?\nVERDICT: D", "Same", "VERDICT: Same", 'The source reads "VERDICT: S" and differs.', "VERDICT: D\nNot quite: VERDICT: S if so"].map(parseCompared)).toEqual([false, true, true, null, null, null, null]);
   });
 
-  it("marks a sentence the rules passed, and clears one they marked", () => {
+  it("marks a sentence the rules passed, and clears one they marked for its wording; not one a figure is against (62.0)", () => {
     expect(withClaim(located, claim, cite.quote)?.status).toBe("located");
     noteReadings({ [readingKey(claim, passage)]: true });
     expect(withClaim(located, claim, cite.quote)).toMatchObject({ status: "mismatch", unstated: [] });
@@ -51,7 +53,49 @@ describe("the second reading (50.0)", () => {
     const text = { ...located, passage: "Gross margin was 42.5%, up from the prior year." };
     expect(withClaim(text, marked, "Gross margin was")?.status).toBe("mismatch");
     noteReadings({ [readingKey(marked, text.passage)]: false });
+    expect(withClaim(text, marked, "Gross margin was")?.status).toBe("mismatch");
+    noteReadings({ [clearedKey(marked, text.passage)]: false });
     expect(withClaim(text, marked, "Gross margin was")?.status).toBe("located");
+
+    const wording = { ...located, passage: "The Seller shall not disclose the price list to any third party." };
+    const may = "The Seller may disclose the price list.";
+    expect(withClaim(wording, may, "shall not disclose the price list")).toMatchObject({ status: "mismatch", wordingOnly: true });
+    noteReadings({ [readingKey(may, wording.passage)]: false });
+    expect(withClaim(wording, may, "shall not disclose the price list")?.status).toBe("located");
+  });
+
+  it("lets go of a sentence a figure is against only when it is found right alone and worked out (62.0)", async () => {
+    const quote = "deliver within thirty days";
+    const text = `The Supplier delivers within 40 days 〔p1 "${quote}"〕.`;
+    results.set(checkKey(path, { pages: [1], quote }), located);
+    const run = async (...replies: Array<string | null>) => {
+      forgetReadings();
+      generateText.mockReset();
+      for (const said of replies) said === null ? generateText.mockRejectedValueOnce(new Error("offline")) : generateText.mockResolvedValueOnce({ text: said });
+      const save = vi.fn();
+      await readAnswersAgain({ path, totalPages: 3, signal: new AbortController().signal, save, messages: [{ ...answer(), parts: [{ type: "text", text }] }], finished: "m" });
+      return [withClaim(located, "The Supplier delivers within 40 days", quote, path)?.status, generateText.mock.calls.length, save.mock.calls.length];
+    };
+    expect(await run("VERDICT: S", "VERDICT: S")).toEqual(["located", 2, 1]);
+    expect(await run("VERDICT: S", "VERDICT: D")).toEqual(["mismatch", 2, 1]);
+    expect(await run("VERDICT: D")).toEqual(["mismatch", 1, 1]);
+    expect(await run("VERDICT: S", "40 is not 30")).toEqual(["mismatch", 2, 0]);
+    expect(await run(null)).toEqual(["mismatch", 1, 0]);
+    expect(generateText.mock.calls[0]![0].system).toBe(COMPARE_PROMPT);
+  });
+
+  it("asks no more than three at once (62.0)", async () => {
+    let [open, most] = [0, 0];
+    generateText.mockImplementation(async ({ prompt }: { prompt: string }) => {
+      most = Math.max(most, ++open);
+      await new Promise((r) => setTimeout(r, 2));
+      open -= 1;
+      return { text: prompt.includes("Answer for items") ? Array.from({ length: 8 }, (_, i) => `${i + 1}D`).join(" ") : "VERDICT: D" };
+    });
+    const text = Array.from({ length: 8 }, (_, i) => `- The rule of part ${"abcdefgh"[i]} holds there 〔p1 "${cite.quote}"〕.`).join("\n");
+    await readAnswersAgain({ path, totalPages: 3, signal: new AbortController().signal, save: vi.fn(), messages: [{ ...answer(), parts: [{ type: "text", text }] }], finished: "m" });
+    expect(generateText).toHaveBeenCalledTimes(7);
+    expect(most).toBe(3);
   });
 
   it("leaves tables, struck-out words and OCR's doubtful ones to the rules", () => {
