@@ -11,12 +11,15 @@ const store = vi.hoisted(() => ({
 
 vi.mock("ai", async (actual) => ({
   ...(await actual<typeof import("ai")>()),
-  generateText: async ({ prompt, abortSignal, maxOutputTokens }: { prompt: string; abortSignal: AbortSignal; maxOutputTokens: number }) => {
+  streamText: ({ prompt, abortSignal, maxOutputTokens }: { prompt: string; abortSignal: AbortSignal; maxOutputTokens: number }) => {
     store.room.push(maxOutputTokens);
     store.asked.push(prompt);
-    const said = await store.reply(prompt, store.asked.length);
-    abortSignal.throwIfAborted();
-    return { finishReason: "stop", usage: { inputTokens: 100, outputTokens: 10 }, ...(typeof said === "string" ? { text: said } : (said as object)) };
+    const said = (async () => {
+      const reply = await store.reply(prompt, store.asked.length);
+      abortSignal.throwIfAborted();
+      return { finishReason: "stop", usage: { inputTokens: 100, outputTokens: 10 }, ...(typeof reply === "string" ? { text: reply } : (reply as object)) } as Record<string, unknown>;
+    })();
+    return { text: said.then((s) => s.text), usage: said.then((s) => s.usage), finishReason: said.then((s) => s.finishReason) };
   },
 }));
 vi.mock("../model/registry", () => ({ languageModel: () => "m" }));
@@ -57,6 +60,24 @@ describe("every page read for one question (62.0)", () => {
     // Under the page it is on, in the page's own words, whatever page the model wrote.
     expect(got.hint).toContain("p211: The Buyer may not sub-let the Goods");
     expect(got.hint).toContain("All 300 pages were read");
+  });
+
+  it("is told what the question points at: the passage, the region's page where it has no words, this section (62.0)", async () => {
+    store.pages = upTo(3).map((page) => ({ page, text: `Page ${page}: the Supplier keeps records for ${page} years after the end of the term.` }));
+    const told = async (question: string, at: object) => {
+      store.asked = [];
+      await sweepDocument("/a.pdf", 3, question, NOTHING, undefined, at);
+      expect(store.asked[0]!.endsWith(`The question: ${JSON.stringify(question)}`)).toBe(true);
+      return store.asked[0]!.slice(store.asked[0]!.lastIndexOf("</page>"));
+    };
+    const passage = { page: 2, kind: "text", path: "/a.pdf", text: "keeps records for 2 years" };
+    expect(await told("Is this obligation repeated elsewhere?", { viewingPage: 2, section: "Records", selection: passage })).toContain('page 2 in view, in the section "Records". It is about this passage there: "keeps records for 2 years"');
+    // Quoted over the question, it is not said twice.
+    expect(await told("> keeps records for 2 years\n\nElsewhere too?", { viewingPage: 2, selection: passage })).not.toContain("It is about");
+    expect(await told("Where else?", { viewingPage: 3, selection: { ...passage, page: 3, kind: "region", text: "" } })).toContain("a part of that page, which reads: \"Page 3: the Supplier");
+    for (const q of ["Does this section conflict with others?", "本条与其他条款冲突吗？"]) expect(await told(q, { viewingPage: 1 })).toContain("which reads: \"Page 1:");
+    expect(await told("May it be sublet?", { viewingPage: 1 })).not.toContain("which reads");
+    expect(await told("May it be sublet?", {})).not.toContain("It was asked");
   });
 
   it("says what it takes before it starts, to within a tenth", async () => {

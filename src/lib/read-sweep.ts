@@ -1,9 +1,10 @@
-import { generateText } from "ai";
+import { streamText } from "ai";
 import { getAgentScanCap } from "../document/index-queue";
 import { quickCallOptions } from "../model/policy";
 import { languageModel } from "../model/registry";
 import { ensureRole } from "../model/roles";
 import { agentTimeout } from "./agent-timeouts";
+import { sanitizeForPrompt, type AgentMessageContext } from "./agent-view-context";
 import { newReadBudget, readPageText } from "./agent-tools/reading";
 import { docCache } from "./doc-cache";
 import { foldWithMap } from "./document-search";
@@ -11,6 +12,7 @@ import type { PageWiseMessageMetadata } from "./message-metadata";
 import { compressPageRanges } from "./page-ranges";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { escapeTagLookalikes, inlineData } from "./prompt-fence";
+import { carriesPassage } from "./quote-cut";
 import { noteReadingOn, noteStoppedAt, readOnOf, type FoundPassage, type ReadSoFar } from "./read-on";
 import { noteSideUsage } from "./run-metadata";
 import { estimateTokens } from "./token-estimate";
@@ -130,6 +132,23 @@ function merged(found: readonly FoundPassage[]): FoundPassage[] {
     });
 }
 
+/** As much of what a question points at as goes with it to every part. */
+const ABOUT_CHARS = 1_500;
+const POINTS_AT = /\b(?:this|the current|here on the)\s+(?:page|section|clause|paragraph|table|figure|chapter|article)\b|[本这此该](?:一|个)?[页节章条款段表图]|当前页/i;
+
+/** What a question was asked with in view: "this obligation" is not to be found without the obligation. */
+async function askedWith(at: Asked, question: string, textOf: (page: number) => Promise<string>): Promise<string> {
+  const { selection, viewingPage, section } = at;
+  const page = selection?.page ?? viewingPage;
+  if (!page || page <= 0) return "";
+  const where = `It was asked with page ${page} in view${section ? `, in the section "${sanitizeForPrompt(section, 80)}"` : ""}.`;
+  if (selection?.text.trim()) return carriesPassage(question, selection.text) ? where : `${where} It is about this passage there: "${sanitizeForPrompt(selection.text, ABOUT_CHARS)}"`;
+  if (!selection && !POINTS_AT.test(question)) return where;
+  const text = await textOf(page);
+  return text ? `${where} It is about ${selection ? "a part of that page" : "what is there"}, which reads: "${sanitizeForPrompt(text, ABOUT_CHARS)}"` : where;
+}
+type Asked = Partial<Pick<AgentMessageContext, "selection" | "viewingPage" | "section">>;
+
 /** What the reading came to, as the answer carries it and as the model is told. */
 export interface Swept {
   pages: number[];
@@ -138,7 +157,7 @@ export interface Swept {
 }
 
 /** Reads every page not in `so` for `question`. Stopped, it leaves what it got to (`noteStoppedAt`) and throws. */
-export async function sweepDocument(path: string, totalPages: number, question: string, so: ReadSoFar, signal?: AbortSignal): Promise<Swept> {
+export async function sweepDocument(path: string, totalPages: number, question: string, so: ReadSoFar, signal?: AbortSignal, at: Asked = {}): Promise<Swept> {
   const role = await ensureRole("assistant", signal);
   if (!role) throw new Error("No assistant model is set");
   const identity = docCache.get(path)?.identity;
@@ -168,22 +187,39 @@ export async function sweepDocument(path: string, totalPages: number, question: 
   const stop = signal ? AbortSignal.any([signal, halt.signal]) : halt.signal;
   let failure: unknown = null;
 
+  /** One reply, waited for as an answer is: for its first word, then for the next, and not for the whole of it. */
+  const say = async (prompt: string) => {
+    let wrong: unknown = null;
+    const said = streamText({
+      model,
+      providerOptions: call.providerOptions,
+      ...(call.reasoning !== undefined ? { reasoning: call.reasoning } : {}),
+      maxOutputTokens: call.maxOutputTokens,
+      system: PROMPT,
+      prompt,
+      maxRetries: 2,
+      abortSignal: stop,
+      timeout: { firstChunkMs: timeouts.firstChunkMs, chunkMs: timeouts.chunkMs },
+      onError: ({ error }) => void (wrong = error),
+      onAbort: ({ reason }: { reason?: unknown }) => void (wrong ??= reason),
+    });
+    try {
+      const [text, usage, finishReason] = await Promise.all([said.text, said.usage, said.finishReason]);
+      if (wrong || stop.aborted) throw wrong ?? stop.reason;
+      return { text, usage, finishReason };
+    } catch (err) {
+      throw wrong ?? err;
+    }
+  };
+
+  let about = "";
   const ask = async (part: readonly Slice[]): Promise<void> => {
     // The question last (62.0): asked before three pages of a contract, a 7B model said there was nothing on the penalty they state.
-    const prompt = `${part.map((s) => `<page number="${s.page}">\n${escapeTagLookalikes(s.text, "page")}\n</page>`).join("\n")}\n\nThe question: ${JSON.stringify(question)}`;
+    const prompt = `${part.map((s) => `<page number="${s.page}">\n${escapeTagLookalikes(s.text, "page")}\n</page>`).join("\n")}\n\n${about ? `${about}\n` : ""}The question: ${JSON.stringify(question)}`;
 
     let reply: FoundPassage[] | null = null;
     for (let tries = 0; tries < 2 && reply === null; tries += 1) {
-      const said = await generateText({
-        model,
-        providerOptions: call.providerOptions,
-        ...(call.reasoning !== undefined ? { reasoning: call.reasoning } : {}),
-        maxOutputTokens: call.maxOutputTokens,
-        system: PROMPT,
-        prompt,
-        maxRetries: 2,
-        abortSignal: AbortSignal.any([stop, AbortSignal.timeout(timeouts.firstChunkMs)]),
-      });
+      const said = await say(prompt);
       noteSideUsage(said.usage);
       // Cut off: the rest of what it found is unsaid, and a smaller part has room for it.
       if (said.finishReason === "length") {
@@ -232,6 +268,7 @@ export async function sweepDocument(path: string, totalPages: number, question: 
 
   tell();
   try {
+    about = await askedWith(at, question, async (page) => (await readPageText(path, page, scans, undefined, stop)).text.trim());
     let part: Slice[] = [];
     let size = 0;
     for (let page = 1; page <= totalPages && !stop.aborted; page += 1) {

@@ -12,6 +12,7 @@ The v62 round: "read all" reads all, files that are alike are not taken for each
 - **Every page is read for your question, and the answer is made from what was found.** In 61.0.0 the button asked the model to read on, and it stopped when it liked.
 - **You see what it will cost first:** beside "Read all, then answer" stands about how many tokens the pages still to read come to.
 - While it reads, one line says which page it is at and how many passages it has found. Stop it, and "Read the rest" goes on from there: no page is read twice.
+- A question about a passage you selected, or about "this section", is read for with that passage beside it.
 - What it finds is held to the page before it is used: words that are not on the page are not quoted.
 - A small model can still overlook a passage. In our trial with a 7B model on a contract and a licence, it overlooked one clause in one wording of the instructions; the one that ships found each we looked for.
 
@@ -37,7 +38,7 @@ The v62 round: "read all" reads all, files that are alike are not taken for each
 - Searching a long Record draws only what is on the screen.
 
 ### A document with a password
-- **The words of a password-protected PDF that are kept beside an answer no longer reach the disk.** From 58.0.0 on, the nearest passage shown where an answer says the document does not have something was written with the conversation. Only its page is now, and what was written is removed when the document is next opened.
+- **The words of a password-protected PDF that are kept beside an answer no longer reach the disk.** The passage you had selected when you asked was written with the conversation (from 52.0.0 on), and so was the nearest passage, shown where an answer says the document does not have something (from 58.0.0 on). Only their pages are now, and what was written is removed when the document is next opened.
 
 ### Under the hood
 - The app's shell and the reading view are compiled by the React Compiler again. One line in each had left them out, and a test now fails when a component is.

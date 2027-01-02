@@ -141,7 +141,7 @@ export class PagewiseChatTransport<
       let swept: Swept | undefined;
       if (asked?.readAll) {
         const { sweepDocument } = await import("./read-sweep");
-        swept = await sweepDocument(asked.path, asked.totalPages, history.before ? `${history.before}\n${history.question}` : history.question, asked.readAll, abortSignal);
+        swept = await sweepDocument(asked.path, asked.totalPages, history.before ? `${history.before}\n${history.question}` : history.question, asked.readAll, abortSignal, asked);
         asked.swept = swept.hint;
       }
       result = await agent.stream({

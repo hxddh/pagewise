@@ -31,6 +31,7 @@ const SECRET = "The settlement is 4,200,000 and is not to be told";
 const sections: MappedSection[] = [{ title: "Terms", from: 1, to: 2, summary: SECRET }];
 /** What an answer keeps with it of the document's words (62.0). */
 const BESIDE = { closest: { page: 1, quote: SECRET }, readOn: { tokens: 900, pages: "1-4", found: [{ page: 1, quote: SECRET }, { page: 3, quote: SECRET }] } };
+const ASKED = { page: 1, selection: { page: 1, kind: "text", text: SECRET } };
 const onDisk = () => [...disk.files.values()].join("\n");
 
 const { remove, write } = disk;
@@ -57,7 +58,7 @@ async function readAll(path: string): Promise<void> {
   await flushIndexStore();
   await saveSectionMap(path, `id ${path}`, "s", sections);
   const read = { type: "tool-read", toolCallId: "t", state: "output-available", input: { pages: "1" }, output: { pages: [{ page: 1, text: `# ${SECRET}\nmore of it` }] } };
-  await saveChat(path, [{ id: "m", role: "assistant", parts: [read, { type: "text", text: "It is on page 1." }], metadata: BESIDE }] as never, `id ${path}`);
+  await saveChat(path, [{ id: "q", role: "user", parts: [{ type: "text", text: "What of this?" }], metadata: { asked: ASKED } }, { id: "m", role: "assistant", parts: [read, { type: "text", text: "It is on page 1." }], metadata: BESIDE }] as never, `id ${path}`);
 }
 
 describe("an encrypted document", () => {
@@ -75,7 +76,7 @@ describe("an encrypted document", () => {
 
   it("keeps the pages of the passages found, which reading on goes by, and has what 59 to 61 kept of their words removed (62.0)", async () => {
     await readAll(LOCKED);
-    const bare = [{ metadata: { closest: { page: 1, quote: "" }, readOn: { tokens: 900, pages: "1-4", found: [{ page: 1 }, { page: 3 }] } } }];
+    const bare = [{ metadata: { asked: { page: 1, selection: { page: 1, kind: "text", text: "" } } } }, { metadata: { closest: { page: 1, quote: "" }, readOn: { tokens: 900, pages: "1-4", found: [{ page: 1 }, { page: 3 }] } } }];
     expect(await loadChat(LOCKED)).toMatchObject(bare);
     const [name, text] = [...disk.files].find(([n]) => n.startsWith("chats/"))!;
     disk.files.set(name, text.replace('"quote":""', `"quote":"${SECRET}"`));
@@ -105,7 +106,7 @@ describe("an encrypted document", () => {
     await leftBy58();
     rust.preflight = { kind: "pdf", stamp: "s", identity: `id ${LOCKED}`, encrypted: true };
     await loadDocument(LOCKED).catch(() => {});
-    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
+    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["q", "m"]);
     expect(secrets().sort()).toEqual(ofTheOther);
     for (const cache of ["index-cache.json", "section-maps.json"]) expect(disk.files.get(cache)).not.toContain(LOCKED);
   });
@@ -120,7 +121,7 @@ describe("an encrypted document", () => {
     await clearEncrypted();
     expect(rust.asked).toHaveLength(2);
     // The conversation is whole but for that.
-    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
+    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["q", "m"]);
   });
 
   it("has it removed from a cache that was damaged and begun again, and again when the note of that is lost (60.0)", async () => {
@@ -180,7 +181,7 @@ describe("an encrypted document", () => {
     restart();
     await clearEncrypted();
     expect(secrets().sort()).toEqual(ofTheOther);
-    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
+    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["q", "m"]);
     expect(disk.files.get("pagewise-v3-chats.json")).not.toContain("replaces");
   });
 

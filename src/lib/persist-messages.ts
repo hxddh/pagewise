@@ -9,14 +9,15 @@ import {
 /** The first lines of a page, in what stands for a read of it (`compactToolOutput`). */
 const DIGEST = /^(\[Read pages? [^[\]]*?, \d+ chars): [\s\S]*( — read again to quote verbatim\])$/;
 
-/** What an answer keeps of the document's words beside itself: the page of each passage, without it (62.0). */
+/** What is kept of the document's words beside what was said: the page of each passage, without it (62.0). */
 function withoutQuotes(m: UIMessage): UIMessage {
   const kept = m.metadata as PageWiseMessageMetadata | undefined;
-  if (!kept?.closest?.quote && !kept?.readOn?.found?.some((f) => f.quote)) return m;
+  if (!kept?.closest?.quote && !kept?.readOn?.found?.some((f) => f.quote) && !kept?.asked?.selection?.text) return m;
   return {
     ...m,
     metadata: {
       ...kept,
+      ...(kept.asked?.selection ? { asked: { ...kept.asked, selection: { ...kept.asked.selection, text: "" } } } : {}),
       ...(kept.closest ? { closest: { page: kept.closest.page, quote: "" } } : {}),
       ...(kept.readOn?.found ? { readOn: { ...kept.readOn, found: kept.readOn.found.map(({ page }) => ({ page })) } } : {}),
     },
