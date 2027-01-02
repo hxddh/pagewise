@@ -93,6 +93,8 @@ it.skipIf(!MODEL)("joins the rules and a model", { timeout: 3 * 3600_000 }, asyn
         // A rule's mark stands unless the model reads the sentence as right.
         line(`${t}, or rule and 0.5`, (r) => (r.model === null ? r.rule : r.model >= (r.rule ? 0.5 : t))),
       ]),
+      // Since 62.0 a figure the rules find against is let go only when it is read right alone and then worked out (`readHard`):
+      // that is not in this line, which counts the batch's letter.
       line("AS SHIPPED", (r) => (r.model === null ? r.rule : r.model >= 0.5 && r.again)),
     ].join("\n");
   };
