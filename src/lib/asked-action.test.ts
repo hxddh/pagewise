@@ -126,21 +126,24 @@ describe("words that may ask for something, and nothing done (60.0)", () => {
   });
 
   it("keeps what was asked for by name and not done, whatever the answer says (61.0)", async () => {
-    const undone = () => (createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { undone?: string[] }).undone;
+    const left = () => (createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[] }).notDone;
     const silent = run("标出所有免责条款，并把结论记录下来");
     await silent.step({ text: said });
     await silent.step({ text: "〔—〕" });
-    expect(undone()).toEqual(["mark", "record"]);
+    expect(left()).toEqual(["mark", "record"]);
     await silent.step(marked);
     await silent.step({ text: "One is marked." });
-    expect(undone()).toEqual(["record"]);
+    expect(left()).toEqual(["record"]);
     // Words lit for a look are no mark, and a question is no request.
     const lit = run("Highlight the fee");
     await lit.step(call("show", { page: 1, quote: "x" }, { shown: true, highlighted: true }));
     await lit.step({ text: said });
-    expect(undone()).toEqual(["mark"]);
+    expect(left()).toEqual(["mark"]);
+    // Of marks there are none to take back, and one that is there still is.
+    await run("Remove the highlights").step({ text: said });
+    expect(left()).toBeUndefined();
     await run("Which records must be kept?").step({ text: said });
-    expect(undone()).toBeUndefined();
+    expect(left()).toBeUndefined();
   });
 
   it.each([
@@ -152,7 +155,7 @@ describe("words that may ask for something, and nothing done (60.0)", () => {
     const { step } = run("Highlight the payment clause");
     await steer(words);
     await step({ text: said });
-    expect((createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { undone?: string[] }).undone).toEqual(left);
+    expect((createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[] }).notDone).toEqual(left);
   });
 
   it("has nothing done that was only said, and tells the reader", async () => {

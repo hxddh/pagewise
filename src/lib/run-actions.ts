@@ -118,8 +118,14 @@ export function runActions(path: string | null, { question, before = "", resumed
       if (!results.some(Boolean)) for (const action of (toolCalls ?? []).map(triedBy)) if (action) failed.add(action);
       results.forEach(did);
     },
-    undone: () => undone,
-    /** What the reader is to be told is not done: what `written` says was, and what was asked for, tried, and failed. */
-    notDone: (written: string): AskedAction[] => [...new Set([...claimedActions(written).filter(untrue), ...(mayAsk().length > 0 ? failed : [])])],
+    /** What the reader is to be told is not done: what `written` says was, what was asked for, tried, and failed, and what was asked for by name, unless there is no such thing to do it to. */
+    notDone: (written: string, nothingThere = false): AskedAction[] => [
+      ...new Set([
+        ...claimedActions(written).filter(untrue),
+        ...(mayAsk().length > 0 ? failed : []),
+        // Of an undoing, what is there to be undone.
+        ...(nothingThere ? [] : undone).flatMap((named): AskedAction[] => (named !== "undo" ? [named] : DONE_AS.undo.filter(untrue).slice(0, 1))),
+      ]),
+    ],
   };
 }

@@ -14,7 +14,7 @@ import {
   type StepUsageEntry,
   type StepUsageInput,
 } from "./message-metadata";
-import type { AskedAction, Named } from "./asked-action";
+import type { AskedAction } from "./asked-action";
 import type { ClosestPassage } from "./closest-passage";
 import { getIndexUsageSnapshot, resetIndexUsageTracker } from "./usage-tracker";
 
@@ -67,12 +67,6 @@ export function noteRunWarnings(lines: readonly string[]): void {
 let runNotDone: readonly AskedAction[] = [];
 export function noteNotDone(actions: readonly AskedAction[]): void {
   runNotDone = actions;
-}
-
-/** What they asked for by name and no tool did (61.0). */
-let runUndone: readonly Named[] = [];
-export function noteUndone(actions: readonly Named[]): void {
-  runUndone = actions;
 }
 
 /** How much of the document was read by an answer that says something is not in it, when that was not all (59.0, 60.0). */
@@ -262,7 +256,6 @@ export function createUsageMetadataTracker(model: string): {
           ...(warnings.size + runNotes.length > 0 ? { warnings: [...runNotes, ...warnings] } : {}),
           ...(runClosest ? { closest: runClosest } : {}),
           ...(runNotDone.length > 0 ? { notDone: [...runNotDone] } : {}),
-          ...(runUndone.length > 0 ? { undone: [...runUndone] } : {}),
           ...(runCoverage ? { coverage: runCoverage } : {}),
           ...(runOpeningPages.length > 0 ? { openingPages: [...runOpeningPages] } : {}),
         };

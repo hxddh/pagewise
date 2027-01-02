@@ -64,6 +64,13 @@ describe("what was done, by the results and the stores (59.0)", () => {
     expect(run.notDone()).toBeUndefined();
   });
 
+  it("an undo that came to nothing is told, whatever was said (61.0)", async () => {
+    store.marks = [mark("The fee is 5%.")];
+    const run = runOf(user("Remove the highlights"));
+    await run.say("The fee is 5%.");
+    expect(run.notDone()).toEqual(["unmark"]);
+  });
+
   it("nothing is asked where there is nothing to take back", async () => {
     const run = runOf(user("Delete it"));
     await run.say("There is none.");

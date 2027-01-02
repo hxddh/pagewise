@@ -15,7 +15,7 @@ import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
 import { NO_HISTORY, runActions, runHistory, type RunHistory } from "./run-actions";
-import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, noteUndone, openingPages } from "./run-metadata";
+import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -251,7 +251,6 @@ export function checkCitationsOnce(
   /** The last look for something in the document found none of it. */
   let inVain = false;
   noteNotDone([]);
-  noteUndone(actions.undone());
   noteClosestPassage(null);
   noteCoverage(null);
   /** The quotes of an answer, put right or sent back to be: the answer as it then stands, or null where its step has had its say. */
@@ -332,7 +331,6 @@ export function checkCitationsOnce(
     const written = answerOfStep(step);
     claimed += `\n${written}`;
     noteNotDone(actions.notDone(claimed));
-    noteUndone(actions.undone());
     if (!path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || (!written.trim() && standing === null)) return;
     // The reader has spoken since: this answer ended for it, and the next one is what they get (58.0).
     if (waitingSteer().length > 0) return;
@@ -353,6 +351,7 @@ export function checkCitationsOnce(
       if (actions.acted()) return;
       // The words may ask for something, and nothing was done: the model is asked, once, whether they did (58.0, 60.0).
       const nothingThere = !citedPage && !mayAsk.includes("undo") && !mayAsk.includes("export") && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
+      if (nothingThere) noteNotDone(actions.notDone(claimed, true));
       if (!nothingThere && !actionNudged && waitingSteer().length === 0) {
         actionNudged = true;
         standing = answer;

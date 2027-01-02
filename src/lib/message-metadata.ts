@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 import type { AskedTask } from "./asked-task";
-import type { AskedAction, Named } from "./asked-action";
+import type { AskedAction } from "./asked-action";
 import type { ClosestPassage } from "./closest-passage";
 import type { ActiveReaderSelection } from "./active-selection";
 
@@ -91,8 +91,6 @@ export interface PageWiseMessageMetadata {
   closest?: ClosestPassage;
   /** What the reader asked to have done and was not (58.0): said under the answer, whatever the answer says. */
   notDone?: AskedAction | AskedAction[];
-  /** What the reader asked for by name and no tool did, whatever the answer says of it (61.0). Kept only: nothing shows it yet. */
-  undone?: Named[];
   /** For a question about the whole document, how many of its pages were read, when not all were (59.0). */
   coverage?: { read: number; of: number };
   stoppedBy?: string;
