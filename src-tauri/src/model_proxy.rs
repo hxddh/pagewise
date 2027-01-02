@@ -600,6 +600,13 @@ fn slow_lookups() -> std::sync::MutexGuard<'static, Slow> {
     SLOW_LOOKUPS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// Notes `host` as slow, and lets go of the names that are asked for afresh by now.
+fn remember_slow(host: &str) {
+    let mut slow = slow_lookups();
+    slow.retain(|_, (at, _)| at.elapsed() < UNANSWERED_FOR);
+    slow.insert(host.to_string(), (std::time::Instant::now(), Vec::new()));
+}
+
 /// The addresses `resolve` finds within `LOOKUP_WAIT`, else none. A name that
 /// was too slow is not waited for again for a while; the answer it gives late
 /// is used from then on.
@@ -629,7 +636,7 @@ fn lookup(
     }
     // Recorded before `rx` is dropped, so a late answer finds its entry — or
     // was sent in between, and is taken here.
-    slow_lookups().insert(host.to_string(), (std::time::Instant::now(), Vec::new()));
+    remember_slow(host);
     let late = rx.try_recv().unwrap_or_default();
     if let Some(entry) = slow_lookups().get_mut(host) {
         entry.1.clone_from(&late);
@@ -1786,6 +1793,18 @@ mod tests {
             vec![ip]
         );
         assert!(lookup("quick-lookup.test", 443, |_, _| vec![]).is_empty());
+    }
+
+    #[test]
+    fn a_slow_name_is_forgotten_once_it_is_asked_for_afresh() {
+        let Some(long_ago) = std::time::Instant::now().checked_sub(UNANSWERED_FOR * 2) else {
+            return; // A machine just started.
+        };
+        slow_lookups().insert("old-lookup.test".into(), (long_ago, Vec::new()));
+        remember_slow("new-lookup.test");
+        let slow = slow_lookups();
+        assert!(!slow.contains_key("old-lookup.test"));
+        assert!(slow.contains_key("new-lookup.test"));
     }
 
     #[test]

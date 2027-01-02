@@ -842,3 +842,17 @@ fn an_idle_engine_is_dropped_and_loads_again_for_the_next_page() {
     assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(1));
     assert!(cell.note_use());
 }
+
+#[test]
+fn an_engine_whose_lock_is_poisoned_is_dropped_too() {
+    let cell: Arc<OcrEngineCell<FakeEngine>> = Arc::new(OcrEngineCell::default());
+    *cell.slot.lock().unwrap() = Some(FakeEngine(0));
+    let held = Arc::clone(&cell);
+    let died = std::thread::spawn(move || {
+        let _slot = held.slot.lock().unwrap();
+        panic!("with the engine in hand");
+    });
+    assert!(died.join().is_err());
+    assert!(cell.drop_if_idle(Duration::ZERO));
+    assert!(cell.slot.lock().unwrap().is_none());
+}

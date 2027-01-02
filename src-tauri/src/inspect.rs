@@ -1415,9 +1415,9 @@ fn check_inflated_size(stream: &lopdf::Stream) -> Result<(), String> {
 }
 
 /// `check_inflated_sizes` for a file this parser cannot read and the extractor may repair:
-/// the streams of the objects that begin at `offsets`, or every one that does not say it is
-/// an image or an attachment. How they nest is not known: those past what the extractor reads
-/// the text of are counted together.
+/// the streams of the objects that begin at `offsets`, or every one; one that says it is an
+/// image or an attachment is measured by itself (62.0), for anything may say so. How
+/// they nest is not known: those past what the extractor reads the text of are counted together.
 fn check_raw_streams(
     bytes: &[u8],
     offsets: Option<&std::collections::BTreeSet<usize>>,
@@ -1443,10 +1443,8 @@ fn check_raw_streams(
         let data = at + b"stream".len();
         let end = find(b"endstream", data).unwrap_or(bytes.len());
         let has = |name: &[u8]| memchr::memmem::find(head, name).is_some();
-        let wanted = match offsets {
-            Some(offsets) => offsets.range(from..at).next().is_some(),
-            None => !has(b"/Image") && !has(b"/EmbeddedFile"),
-        };
+        let wanted = offsets.is_none_or(|offsets| offsets.range(from..at).next().is_some());
+        let set_apart = offsets.is_none() && (has(b"/Image") || has(b"/EmbeddedFile"));
         if wanted {
             let mut filters: Vec<(usize, &[u8])> = FILTERS
                 .iter()
@@ -1469,7 +1467,7 @@ fn check_raw_streams(
             let stream = lopdf::Stream::new(dict, bytes[start..end].to_vec());
             if inflated_bound(&stream) > LARGE {
                 let size = inflated_size(&stream)?;
-                together += if size > LARGE { size } else { 0 };
+                together += if size > LARGE && !set_apart { size } else { 0 };
                 if together > MAX_INFLATED_TOGETHER {
                     return Err(inflates_past(MAX_INFLATED_TOGETHER));
                 }
@@ -3664,6 +3662,32 @@ pub(crate) mod tests {
             hidden_text_chars: 0,
             viewer_text: false,
         }
+    }
+
+    #[test]
+    fn a_stream_only_called_an_image_is_still_measured() {
+        use std::io::Write;
+        let zeros = |mib: usize| {
+            let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+            let block = vec![0u8; 1024 * 1024];
+            (0..mib).for_each(|_| out.write_all(&block).unwrap());
+            out.finish().unwrap()
+        };
+        let object = |dict: &str, data: &[u8]| {
+            let mut out = format!("<< {dict} /Filter /FlateDecode >>\nstream\n").into_bytes();
+            out.extend_from_slice(data);
+            out.extend_from_slice(b"\nendstream\n");
+            out
+        };
+        let bomb = zeros(MAX_INFLATED_BYTES / (1024 * 1024) + 2);
+        for dict in ["% /Image\n", "/Subtype /Image", "/Type /EmbeddedFile"] {
+            let bytes = [b"%PDF-1.5\n".to_vec(), object(dict, &bomb)].concat();
+            assert!(check_raw_streams(&bytes, None).is_err(), "{dict}");
+        }
+        // Many large scans in a damaged file are no reason to refuse it.
+        let scan = object("/Subtype /Image", &zeros(210));
+        let scans = [b"%PDF-1.5\n".to_vec(), scan.repeat(5)].concat();
+        assert_eq!(check_raw_streams(&scans, None), Ok(()));
     }
 
     #[test]

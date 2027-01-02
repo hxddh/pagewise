@@ -174,7 +174,7 @@ fn vault_backup_path(path: &Path) -> std::path::PathBuf {
 }
 
 /// A `.bak` written before 47.1 can still hold a key deleted or replaced since:
-/// one with anything the vault no longer has is written again from the vault.
+/// one with anything the vault no longer has, or a key bound to another address, is written again from the vault.
 #[cfg(any(target_os = "macos", test))]
 fn drop_stale_backup(path: &Path, vault: &VaultPayload) {
     let bak = vault_backup_path(path);
@@ -185,6 +185,10 @@ fn drop_stale_backup(path: &Path, vault: &VaultPayload) {
         old.keys
             .iter()
             .any(|(id, key)| vault.keys.get(id) != Some(key))
+            || old
+                .origins
+                .iter()
+                .any(|(id, origin)| vault.origins.get(id) != Some(origin))
     });
     if stale {
         let _ = write_vault_file(path, vault, Backup::Mirror);
@@ -832,6 +836,20 @@ mod tests {
         assert_eq!(get_file(&dir, B).unwrap().key, "sk-keep");
         assert!(!bak_text(&dir).contains("sk-DELETED"), "{}", bak_text(&dir));
         assert!(bak_text(&dir).contains("sk-keep"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_with_a_key_bound_to_another_address_is_written_again() {
+        let dir = temp_dir("bak-origin");
+        let vault_path = dir.join(VAULT_FILE_NAME);
+        set_file(&dir, A, "sk-same", "https://old.example.com/v1").unwrap();
+        let old = std::fs::read(&vault_path).unwrap();
+        set_file(&dir, A, "sk-same", "https://new.example.com/v1").unwrap();
+        std::fs::write(vault_backup_path(&vault_path), old).unwrap();
+        assert!(get_file(&dir, A).is_some());
+        assert!(!bak_text(&dir).contains("old.example.com"));
+        assert!(bak_text(&dir).contains("new.example.com"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
