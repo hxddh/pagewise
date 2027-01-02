@@ -41,7 +41,7 @@ const PROMPT =
   "Go through the part clause by clause and copy out every passage that says something on what the question asks about, whoever or whichever case it is about: " +
   "what answers it in whole or in part, limits or contradicts an answer, or defines its terms. One to a line, the page's number first, then the whole sentence in the exact words of the page, unchanged and untranslated, 60 words at most:\n" +
   "p12: the exact words\n" +
-  "Do not answer the question, and write nothing else. Only when nothing in the part is about it, reply with the one word NONE.";
+  "Write nothing else. Only when nothing in the part is about it, reply with the one word NONE.";
 
 interface Slice {
   page: number;

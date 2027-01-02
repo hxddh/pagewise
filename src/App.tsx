@@ -74,6 +74,24 @@ import { isCommandKey } from "./lib/shortcut-display";
 /** Start-up settles before the one request to GitHub (v31 E8). */
 const UPDATE_CHECK_DELAY_MS = 15_000;
 
+/** Outside the component: with an `import()` in it the compiler leaves all of `AppContent` as it is (62.0). */
+async function offerUpdate(showToast: ReturnType<typeof useToast>["showToast"], t: ReturnType<typeof useI18n>["t"], cancelled: () => boolean): Promise<void> {
+  const { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } = await import("./lib/update-check");
+  const release = await releaseToOffer(await resolveAppVersion());
+  if (!release || cancelled()) return;
+  const inPlace = await canInstallInPlace();
+  if (cancelled()) return;
+  showToast(t("toast.updateAvailable", { version: release.version }), "default", {
+    label: t(inPlace ? "toast.updateInstall" : "toast.updateDownload"),
+    onClick: () => {
+      markReleaseOffered(release.version);
+      void getRelease(release);
+    },
+    // Stays until answered; closed unanswered, it comes back with the next check (v31.1).
+    onDismiss: () => markReleaseOffered(release.version),
+  });
+}
+
 function PanelFallback() {
   const { t } = useI18n();
   return (
@@ -175,22 +193,7 @@ function AppContent() {
     if (!isTauriRuntime()) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void (async () => {
-        const { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } = await import("./lib/update-check");
-        const release = await releaseToOffer(await resolveAppVersion());
-        if (!release || cancelled) return;
-        const inPlace = await canInstallInPlace();
-        if (cancelled) return;
-        showToast(t("toast.updateAvailable", { version: release.version }), "default", {
-          label: t(inPlace ? "toast.updateInstall" : "toast.updateDownload"),
-          onClick: () => {
-            markReleaseOffered(release.version);
-            void getRelease(release);
-          },
-          // Stays until answered; closed unanswered, it comes back with the next check (v31.1).
-          onDismiss: () => markReleaseOffered(release.version),
-        });
-      })();
+      void offerUpdate(showToast, t, () => cancelled);
     }, UPDATE_CHECK_DELAY_MS);
     return () => {
       cancelled = true;

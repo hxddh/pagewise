@@ -74,8 +74,9 @@ function ActiveDocAgentHost({
   >;
   onSnapshotChange: (snap: AgentStateSnapshot) => void;
 }) {
+  // The hook is loaded once and never another; the compiler takes one it is handed for one that may change.
+  "use no memo";
   const agent = useDocAgentImpl(chatId);
-  liveAgentRef.current = agent;
   const busy = agent.run.busy;
 
   useLayoutEffect(() => {

@@ -1191,6 +1191,7 @@ function PreviewPaneInner({
       onSelectMark,
       onSelectFinding,
       onRevealMessage,
+      writeNoteOf,
     ],
   );
 
