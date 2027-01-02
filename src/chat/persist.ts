@@ -9,6 +9,7 @@ import {
   readStoreFile,
   restoreStoreFile,
   setStoreFileAside,
+  writeAnew,
   writeStoreFile,
   type StoreHandle,
 } from "../lib/atomic-store";
@@ -355,6 +356,8 @@ async function save(path: string, take: () => { messages: UIMessage[]; identity?
       const what = take();
       if (!what) return;
       try {
+        // Damaged, with no good backup: begun again, or no conversation is ever saved after it (61.0).
+        await writeAnew(STORE_PATH, runtime, async () => (await runtime.store()).keys());
         await writeChat(path, what.messages, what.identity);
         waiting.delete(path);
       } catch (err) {

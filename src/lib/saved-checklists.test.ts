@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const disk = vi.hoisted(() => ({ data: new Map<string, unknown>(), saves: 0 }));
 vi.mock("./atomic-store", () => ({
+  writeAnew: (_file: string, _runtime: unknown, write: () => Promise<unknown>) => write(),
   createAtomicStore: (file: string) => {
     expect(file).toBe("reader-context.json");
     return {

@@ -1820,6 +1820,7 @@ pub fn run() {
             store_io::store_list_cmd,
             store_io::store_delete_cmd,
             store_io::store_restore_cmd,
+            store_io::store_backup_cmd,
             store_io::store_set_aside_cmd,
             secrets::set_api_key,
             secrets::has_api_key,

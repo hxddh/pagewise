@@ -47,6 +47,7 @@ beforeEach(() => {
 describe("a store file that cannot be read", () => {
   it("is never written over, and is reported instead of read as empty", async () => {
     store.seed("marks.json", TORN);
+    store.seed("marks.bak.json", "{}");
 
     expect(await loadMarks(PATH)).toEqual([]);
     expect(unreadableStores().map((u) => u.file)).toEqual(["marks.json"]);
@@ -76,6 +77,7 @@ describe("a store file that cannot be read", () => {
 
   it("keeps a finding that cannot be written, and writes it once the file is back", async () => {
     store.seed("findings.json", TORN);
+    store.seed("findings.bak.json", "{}");
     await loadFindings(PATH);
     addFinding(PATH, { pages: [2], claim: "kept while the file is broken", stamp: "s1" });
     await flushFindingStore();

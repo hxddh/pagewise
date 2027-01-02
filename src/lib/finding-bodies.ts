@@ -176,6 +176,8 @@ export async function externalizeBodies<T extends { findings: Finding[] }>(docs:
  * copy of the record (38.0): restoring it must bring back its kept answers too.
  */
 export async function pruneBodies<T extends { findings: Finding[] }>(docs: T[]): Promise<void> {
+  // The record was begun again: the answers of the damaged one are here, and nothing else names them (61.0).
+  if ((await readStoreFile(`${FINDINGS_FILE}.damaged`)) !== null) return;
   const keep = new Set<string>();
   for (const doc of docs) for (const finding of doc.findings) keep.add(finding.id);
   // Every generation a restore could bring back (39.0 keeps five).

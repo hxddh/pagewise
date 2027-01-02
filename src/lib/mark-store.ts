@@ -652,6 +652,7 @@ export async function noteEvidenceRestored(identity: string, path: string): Prom
 }
 
 async function noteRestored(identity: string): Promise<boolean> {
+  if (await marks.newer()) return false;
   return runtime.withStoreLock(async () => {
     const s = await runtime.store();
     const list = await s.get<unknown>(RESTORED_KEY);

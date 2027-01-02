@@ -534,6 +534,7 @@ export async function sampleWasSeeded(fingerprint: string): Promise<boolean> {
 }
 
 export async function markSampleSeeded(fingerprint: string): Promise<void> {
+  if (await findings.newer()) return;
   await runtime.withStoreLock(async () => {
     const s = await runtime.store();
     const raw = await s.get<unknown>(SAMPLE_SEEDED_KEY);

@@ -1,7 +1,7 @@
 // Beside `json-store.ts`, not in it: nothing on the welcome screen needs it, and start-up loads that one (51.0).
-import type { StoreHandle } from "./atomic-store";
-import { reportStoreProblem, reportWriteFailed, reportWriteSucceeded, type WriteKind } from "./store-health";
-import { migrateStored, preserveNewer, type Migration } from "./store-migrate";
+import { StoreUnreadableError, writeAnew, type StoreHandle } from "./atomic-store";
+import { noteStoreState, reportStoreProblem, reportWriteFailed, reportWriteSucceeded, type WriteKind } from "./store-health";
+import { migrateStored, type Migration } from "./store-migrate";
 import { stillThere } from "./file-identity";
 import type { StoreRuntime } from "./json-store";
 
@@ -101,6 +101,8 @@ export interface DocumentStore<Doc, Entry> {
   forget(path: string): void;
   /** Write everything queued now (document close, app quit, before stats). */
   flush(): Promise<void>;
+  /** Whether a later PageWise wrote the file: nothing of this one's may be written there. */
+  newer(): Promise<boolean>;
   /** Test seam — drop all in-memory state and the store handle. */
   reset(): void;
 }
@@ -190,8 +192,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
   /**
    * Documents as stored, and whether a later PageWise wrote them.
    *
-   * A later version's record is read as empty and kept aside, and this build
-   * must then never write the store: a flush would replace the record with the
+   * A later version's record is read as empty, and this build must then never
+   * write the store, not even to keep a copy in it (61.0): a flush would replace the record with the
    * documents open in memory, and the sidecar's prune would delete the bodies of
    * every other document — the reader's text, gone, on a downgrade (21.0).
    */
@@ -202,7 +204,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     const raw = normalizeRaw(stored);
     const outcome = migrateStored(raw, version, migrations);
     if (outcome.status === "newer") {
-      await preserveNewer(s, key, raw).catch(() => {});
+      noteStoreState({ file, problem: "newer" });
       return { docs: [], newer: true };
     }
     known = { stored, docs: sanitize(raw) };
@@ -429,6 +431,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     copying: (path) => copies.has(path),
 
+    newer: () => runtime.withStoreLock(async () => (await readStored()).newer),
+
     async load(path, read) {
       try {
         if (store.complete(path)) {
@@ -471,7 +475,11 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     async flush() {
       if (unread.size > 0) {
-        await Promise.all([...unread.keys()].map((path) => readUnread(path).catch(() => {})));
+        const readAll = () => Promise.all([...unread.keys()].map((path) => readUnread(path).then(() => null, (err: unknown) => err)));
+        // Damaged, and nothing to put back: what was added waited for a file that nobody could mend (61.0).
+        if ((await readAll()).some((err) => err instanceof StoreUnreadableError) && [...dirty].some((path) => unread.has(path))) {
+          await runtime.withStoreLock(() => writeAnew(file, runtime, readStored)).then(readAll, () => {});
+        }
         scheduleReadAgain();
       }
       if (flushTimer) {
