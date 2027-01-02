@@ -173,6 +173,16 @@ describe("vision and quick calls", () => {
     });
   });
 
+  it("a longer quick call asks for no more than the model can write, or its window holds (62.0)", () => {
+    const room = { plain: 2_000, thinking: 6_000 };
+    const asked = (caps: Partial<ModelCapabilities>) => quickCallOptions(role("assistant", compat, "m", { contextTokens: 128_000, ...caps }), room).maxOutputTokens;
+    expect(asked({})).toBe(2_000);
+    expect(asked({ reasoningDefaultOn: true })).toBe(6_000);
+    expect(asked({ maxOutputTokens: 1_024 })).toBe(1_024);
+    expect(asked({ maxOutputTokens: 4_096, reasoningDefaultOn: true })).toBe(4_096);
+    expect(asked({ contextTokens: 4_096 })).toBe(1_024);
+  });
+
   it("quick on a model that thinks by default and takes no setting: room to think", () => {
     expect(quickCallOptions(role("quick", compat, "m", { reasoningDefaultOn: true })).maxOutputTokens).toBe(1200);
   });

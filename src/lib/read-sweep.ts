@@ -30,8 +30,7 @@ const PART_TOKENS_LOCAL = 2_500;
 const PARALLEL = 3;
 /** One page's tokens when it has no text yet to count: a scan still to be recognised. */
 const SCAN_TOKENS = 800;
-const OUTPUT_TOKENS = 2_000;
-const OUTPUT_TOKENS_THINKING = 6_000;
+const OUTPUT_TOKENS = { plain: 2_000, thinking: 6_000 };
 /** The passages put to the model with the question, and their share of its window at most. */
 const FOUND_TOKENS = 24_000;
 const QUOTE_CHARS = 600;
@@ -143,7 +142,7 @@ export async function sweepDocument(path: string, totalPages: number, question: 
   const role = await ensureRole("assistant", signal);
   if (!role) throw new Error("No assistant model is set");
   const identity = docCache.get(path)?.identity;
-  const call = quickCallOptions(role);
+  const call = quickCallOptions(role, OUTPUT_TOKENS);
   const timeouts = agentTimeout(role.connection);
   const local = timeouts.firstChunkMs > agentTimeout(null).firstChunkMs;
   const model = languageModel(role);
@@ -179,7 +178,7 @@ export async function sweepDocument(path: string, totalPages: number, question: 
         model,
         providerOptions: call.providerOptions,
         ...(call.reasoning !== undefined ? { reasoning: call.reasoning } : {}),
-        maxOutputTokens: call.maxOutputTokens > 300 ? OUTPUT_TOKENS_THINKING : OUTPUT_TOKENS,
+        maxOutputTokens: call.maxOutputTokens,
         system: PROMPT,
         prompt,
         maxRetries: 2,

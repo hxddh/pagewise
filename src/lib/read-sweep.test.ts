@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = vi.hoisted(() => ({
   pages: [] as Array<{ page: number; text: string }>,
   asked: [] as string[],
+  room: [] as unknown[],
   reply: (_prompt: string, _n: number): unknown => "NONE",
   window: 128_000,
   read: new Map<number, object>(),
@@ -10,7 +11,8 @@ const store = vi.hoisted(() => ({
 
 vi.mock("ai", async (actual) => ({
   ...(await actual<typeof import("ai")>()),
-  generateText: async ({ prompt, abortSignal }: { prompt: string; abortSignal: AbortSignal }) => {
+  generateText: async ({ prompt, abortSignal, maxOutputTokens }: { prompt: string; abortSignal: AbortSignal; maxOutputTokens: number }) => {
+    store.room.push(maxOutputTokens);
     store.asked.push(prompt);
     const said = await store.reply(prompt, store.asked.length);
     abortSignal.throwIfAborted();
@@ -18,7 +20,7 @@ vi.mock("ai", async (actual) => ({
   },
 }));
 vi.mock("../model/registry", () => ({ languageModel: () => "m" }));
-vi.mock("../model/policy", () => ({ quickCallOptions: () => ({ maxOutputTokens: 300 }) }));
+vi.mock("../model/policy", () => ({ quickCallOptions: (_role: unknown, room?: object) => ({ maxOutputTokens: room ? 1_024 : 300 }) }));
 vi.mock("../model/roles", () => ({ ensureRole: async () => ({ connection: { kind: "openai", baseURL: "https://x.test" }, model: "m", capabilities: { contextTokens: store.window } }) }));
 vi.mock("./doc-cache", () => ({ docCache: { getPages: () => store.pages, get: () => ({ identity: "id1" }) } }));
 vi.mock("./agent-tools/reading", () => ({
@@ -50,6 +52,8 @@ describe("every page read for one question (62.0)", () => {
     const got = await sweepDocument("/a.pdf", 300, "May it be sublet?", NOTHING);
     expect(pagesAsked().sort((a, b) => a - b)).toEqual(upTo(300));
     expect(got.kept).toEqual({ coverage: { read: 300, of: 300, asked: true } });
+    // What the model can write, as the policy says it.
+    expect(new Set(store.room)).toEqual(new Set([1_024]));
     // Under the page it is on, in the page's own words, whatever page the model wrote.
     expect(got.hint).toContain("p211: The Buyer may not sub-let the Goods");
     expect(got.hint).toContain("All 300 pages were read");
