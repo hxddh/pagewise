@@ -428,6 +428,19 @@ export async function storedChats(): Promise<{ path: string; identity?: string }
   return found;
 }
 
+/** What was learnt of an answer after its conversation was left (62.0): put with it where it is kept, and nowhere when it is not. */
+export async function noteOnMessage(path: string, id: string, kept: object): Promise<void> {
+  await runtime.withStoreLock(async () => {
+    const noted = (messages: UIMessage[]) => messages.map((m) => (m.id === id ? { ...m, metadata: { ...(m.metadata as object | undefined), ...kept } } : m));
+    const unsaved = waiting.get(path);
+    if (unsaved) waiting.set(path, { ...unsaved, messages: noted(unsaved.messages) });
+    const raw = await (await runtime.store()).get<unknown>(chatKey(path));
+    if (!isSidecarRef(raw)) return;
+    const messages = normalizeUIMessages(await resolveStoredPayload(raw));
+    if (messages.some((m) => m.id === id)) await writeStoreFile(chatFileName(raw.sidecar), JSON.stringify(noted(messages)));
+  });
+}
+
 export async function saveChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {
   return save(path, () => ({ messages, identity }));
 }

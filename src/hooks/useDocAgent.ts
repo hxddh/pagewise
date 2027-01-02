@@ -234,6 +234,8 @@ export function useDocAgent(chatId: string | null = null) {
   const toReadAgainRef = useRef<PageWiseUIMessage | null>(null);
   const askedOfRef = useRef<{ path: string; totalPages: number }>({ path: "", totalPages: 0 });
   const readAgainAbortRef = useRef<AbortController | null>(null);
+  /** The reading that goes on though its conversation was left for another document's (62.0). */
+  const readOnLeftRef = useRef<AbortController | null>(null);
 
   const chat = useChat<PageWiseUIMessage>({
     id: resolvedChatId,
@@ -296,18 +298,22 @@ export function useDocAgent(chatId: string | null = null) {
     if (!finished && !chat.messages.some((m) => getPageWiseMetadata(m)?.secondReading)) return;
     const controller = finished ? new AbortController() : null;
     if (controller) readAgainAbortRef.current = controller;
+    const about = askedOfRef.current;
     void import("../lib/second-reading").then((m) =>
       m.readAnswersAgain({
         // The messages of this render can still be those from before the answer's page numbers and
         // corrections were put in: what they say is not what is shown, and was read in its place (56.0).
         messages: finished ? chat.messages.map((x) => (x.id === finished.id ? finished : x)) : chat.messages,
         finished: finished?.id ?? null,
-        ...askedOfRef.current,
+        ...about,
         signal: controller?.signal ?? new AbortController().signal,
-        save: (id, kept) =>
+        save: (id, kept) => {
           setMessagesRef.current?.((prev) =>
-            prev.map((x) => (x.id === id ? { ...x, metadata: { ...getPageWiseMetadata(x), ...kept } } : x)),
-          ),
+            prev.some((x) => x.id === id) ? prev.map((x) => (x.id === id ? { ...x, metadata: { ...getPageWiseMetadata(x), ...kept } } : x)) : prev,
+          );
+          if (controller && readOnLeftRef.current === controller)
+            void import("../chat/persist").then((p) => p.noteOnMessage(about.path, id, kept)).catch(() => {});
+        },
       }),
     );
   }, [chat.messages, chat.status]);
@@ -795,7 +801,7 @@ export function useDocAgent(chatId: string | null = null) {
           }
           chat.stop();
           clearAgentRunAbortSignal();
-          readAgainAbortRef.current?.abort();
+          readOnLeftRef.current = readAgainAbortRef.current;
           clearRunReaderSelection();
           chat.clearError();
           setSendError(undefined);

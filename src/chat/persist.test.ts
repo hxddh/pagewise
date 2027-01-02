@@ -347,6 +347,21 @@ describe("a conversation and the content it was held on (54.0)", () => {
   });
 });
 
+describe("what is learnt of an answer after its conversation was left (62.0)", () => {
+  const chat = [{ id: "q", role: "user", parts: [{ type: "text", text: "q" }] }, { id: "a", role: "assistant", metadata: { finishedAt: 1 }, parts: [{ type: "text", text: "a" }] }] as never;
+
+  it("is put with it where it is kept, and nowhere when it was cleared", async () => {
+    const { clearChat, loadChat, noteOnMessage, saveChat } = await import("./persist");
+    await saveChat("/left.pdf", chat, "1:left");
+    await noteOnMessage("/left.pdf", "a", { secondReading: { k: true } });
+    await noteOnMessage("/left.pdf", "gone", { secondReading: { k: true } });
+    expect((await loadChat("/left.pdf", "1:left")).map((m) => m.metadata)).toEqual([undefined, { finishedAt: 1, secondReading: { k: true } }]);
+    await clearChat("/left.pdf");
+    await noteOnMessage("/left.pdf", "a", { secondReading: { k: true } });
+    expect(await loadChat("/left.pdf", "1:left")).toEqual([]);
+  });
+});
+
 describe("a conversation that could not be saved (54.0)", () => {
   const messages = (...ids: string[]) => ids.map((id) => ({ id })) as never;
   beforeEach(() => {
