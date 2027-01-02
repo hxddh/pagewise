@@ -276,6 +276,11 @@ jobs:
         if: runner.os == 'macOS'
         run: scripts/look-macos.sh "$(ls -d src-tauri/target/debug/bundle/macos/*.app)"
 
+      # WebKit on a Mac is not WebKit on Linux (61.0): words under a highlight, and a mark that stays with a renamed file.
+      - name: Mark, rename and ask (macOS)
+        if: runner.os == 'macOS'
+        run: node scripts/installed-journey.mjs "$PWD/$(ls -d src-tauri/target/debug/bundle/macos/*.app)"
+
       - name: Keep the screenshots (macOS)
         if: always() && runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

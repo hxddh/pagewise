@@ -4,7 +4,7 @@ import { noteStoreState, reportWriteFailed, reportWriteSucceeded, type WriteKind
 import { migrateStored, type Migration } from "./store-migrate";
 import { stillThere } from "./file-identity";
 import type { StoreRuntime } from "./json-store";
-import { recordFree } from "./record-hold";
+import { recordFree, recordHeld } from "./record-hold";
 
 /** A file that cannot be read is tried again after this long, then half as often each time, down to the second. */
 const READ_AGAIN_MS = 2_000;
@@ -455,23 +455,33 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     async park(path, to, identity) {
       await store.flush();
       await runtime.withStoreLock(async () => {
-        // What was added to one not read yet is the other document's.
+        // One not read yet: what was added since this opening is the new document's. What was added before, while the file
+        // could not be read, is the old one's, and so is the read still waiting: done later, it would bring that record back.
+        const waiting = unread.has(path) && !reading.has(path);
+        const added = waiting ? (byPath.get(path) ?? []).filter((e) => wasOn(e, identity)) : [];
         const mine = unread.has(path) ? undefined : byPath.get(path);
         if (mine && beingWritten(path)) throw new Error("not saved yet");
         const { docs, newer } = await readStored();
         const found = docs.find((d) => d.path === path);
-        if (newer || !found) return;
+        if (newer) return;
+        const theirs = sort([...(found ? entriesOf(found) : []), ...added]);
+        if (theirs.length === 0) {
+          if (waiting) unread.delete(path);
+          return;
+        }
         const before = docs.find((d) => d.path === to);
-        const ids = new Set(entriesOf(found).map((e) => e.id));
-        const entries = [...(before ? entriesOf(before).filter((e) => !ids.has(e.id)) : []), ...entriesOf(found)];
-        await writeDocs([...docs.filter((d) => d !== found && d !== before), build(to, entries, identity)], []).catch(async (err) => {
+        const ids = new Set(theirs.map((e) => e.id));
+        const entries = [...(before ? entriesOf(before).filter((e) => !ids.has(e.id)) : []), ...theirs];
+        const next = [...docs.filter((d) => d !== found && d !== before), build(to, entries, identity)];
+        await writeDocs(sidecar && added.length > 0 ? await sidecar.externalize(next) : next, []).catch(async (err) => {
           // The file has it where it was: so has the store.
           await (await runtime.store()).set(key, { version, docs });
           known = null;
           throw err;
         });
-        if (!mine) return;
-        const old = new Set(mine);
+        if (waiting) unread.delete(path);
+        if (!mine && !waiting) return;
+        const old = new Set(mine ?? added);
         const late = (byPath.get(path) ?? []).filter((e) => !old.has(e));
         byPath.set(path, late);
       });
@@ -537,7 +547,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     async flush() {
       if (unread.size > 0) {
-        const readAll = () => Promise.all([...unread.keys()].map((path) => readUnread(path).then(() => null, (err: unknown) => err)));
+        // One on hold waits for who it belongs to, and that for this.
+        const readAll = () => Promise.all([...unread.keys()].filter((path) => !recordHeld(path)).map((path) => readUnread(path).then(() => null, (err: unknown) => err)));
         // Damaged, and nothing to put back: what was added waited for a file that nobody could mend (61.0).
         if ((await readAll()).some((err) => err instanceof StoreUnreadableError) && [...dirty].some((path) => unread.has(path))) {
           await runtime.withStoreLock(() => writeAnew(file, runtime, readStored)).then(readAll, () => {});

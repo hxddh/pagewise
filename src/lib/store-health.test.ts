@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __resetStoreHealthForTests, clearStoreUnreadable, dismissStoreState, noteStoreState, storeStates } from "./store-health";
 
+// Other files of this worker leave what they found.
+beforeEach(() => __resetStoreHealthForTests());
 afterEach(() => __resetStoreHealthForTests());
 
 describe("store problems", () => {

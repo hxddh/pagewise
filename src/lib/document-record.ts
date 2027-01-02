@@ -50,13 +50,14 @@ export async function followContent(path: string, known?: string): Promise<strin
 const nameOf = (path: string) => (unparked(path) ?? path).split(/[/\\]/).pop() ?? path;
 type Opened = Pick<LoadedDocument, "path" | "identity" | "totalPages" | "title" | "pages">;
 
-/** Move everything kept under `from` to `to`, where nobody reads it. Each store in one write; done again, it does the rest. */
+/**
+ * Move everything kept under `from` to `to`, where nobody reads it. Each store in one write, and one that cannot be
+ * written keeps no other back; done again, it does the rest.
+ */
 async function park(from: string, to: string, identity: string): Promise<void> {
-  await parkChat(from, to, identity);
-  await parkMarks(from, to, identity);
-  await parkFindings(from, to, identity);
-  await moveDrafts(from, to, identity);
-  await moveChecklistTask(from, to, identity);
+  let failed: unknown;
+  for (const move of [parkChat, parkMarks, parkFindings, moveDrafts, moveChecklistTask]) await move(from, to, identity).catch((err: unknown) => (failed = err ?? new Error("not moved")));
+  if (failed) throw failed;
 }
 
 /** The same the other way: with what the open document has, once it is read. False while some of it is not on disk. */
@@ -80,7 +81,7 @@ interface Checking {
 }
 const checking = new Map<string, Checking>();
 const AGAIN_MS = 300;
-/** Documents open over a record that is another's and could not be parked: that one's sample stays, to be compared again. */
+/** Documents open over a record that is another's and could not be parked, or not all of it: what is said of it stays, to be done at the next opening. */
 const notParked = new Set<string>();
 
 /**
@@ -99,7 +100,11 @@ export function checkRecord(path: string, identity: string): () => void {
       // A move that was cut short: nothing of it is this document's.
       for (const text of texts.filter((t) => t.from === path)) {
         // It has something of its own: the move was done, and only that it was not noted.
-        if (!texts.some((t) => t.path === path)) await park(path, text.path, text.identity);
+        if (!texts.some((t) => t.path === path)) {
+          notParked.add(path);
+          await park(path, text.path, text.identity);
+          notParked.delete(path);
+        }
         const { from: _from, ...rest } = text;
         await putTexts([text.path], [rest]);
       }
@@ -138,9 +143,8 @@ export async function settleRecord(doc: Opened, leave: () => Promise<void> = asy
     try {
       await moving().catch(() => new Promise((resolve) => setTimeout(resolve, AGAIN_MS)).then(moving));
     } catch {
-      // A disk that takes nothing: it goes on as it did before 61.0, and the next opening compares again.
-      await putTexts([doc.path, to], [before]).catch(() => {});
-      return false;
+      // What was moved is asked about; the rest is as it was before 61.0, and is moved at the next opening.
+      return true;
     }
     notParked.delete(doc.path);
     await putTexts([to], [{ ...before, path: to, asked: true }]).catch(() => {});
@@ -257,6 +261,7 @@ export async function lostRecord(doc: Opened): Promise<FoundRecord | null> {
 export async function takeRecord(record: FoundRecord, doc: Opened): Promise<boolean> {
   if (!doc.identity || !(await adopt(record.from, doc.path, doc.identity))) return false;
   await putTexts([record.from]).catch(() => {});
+  notParked.delete(doc.path);
   if (open?.doc.path === doc.path) open.kept = false;
   await recordKept(doc.path);
   return true;

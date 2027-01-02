@@ -175,6 +175,58 @@ describe("another document saved under the same name", () => {
   });
 });
 
+describe("a record that is parked with trouble", () => {
+  it("is asked about where one store could not be written, and the rest follows at the next opening", async () => {
+    await keptOfFirst();
+    files.set("/a.pdf", identity(2));
+    const { write } = disk;
+    disk.write = async (name, text) => {
+      if (name === "findings.json") throw new Error("disk full");
+      return write(name, text);
+    };
+    const second = doc("/a.pdf", text2);
+    expect(await open(second)).toEqual({ another: true, chat: [] });
+    expect(getMarks("/a.pdf")).toEqual([]);
+    expect(draftOf("/a.pdf", "ask")).toBeUndefined();
+    expect(await replacedRecord("/a.pdf")).toMatchObject({ marks: 1, findings: 0, questions: 1 });
+    mark("/a.pdf", "of the second");
+    // Opened again while it still cannot be written.
+    __resetDocumentRecordForTests();
+    await open(second);
+    await recordKept("/a.pdf");
+    disk.write = write;
+    await restart();
+    await open(second);
+    expect(getFindings("/a.pdf")).toEqual([]);
+    expect(await replacedRecord("/a.pdf")).toMatchObject({ findings: 1, questions: 1 });
+  });
+
+  it("takes what was added while it could not be read, and does not wait for itself", async () => {
+    await keptOfFirst();
+    const { read } = disk;
+    let held = true;
+    disk.read = async (name) => {
+      if (held && name === "marks.json") throw new Error("os error 32");
+      return read(name);
+    };
+    files.set("/a.pdf", identity(1));
+    await open(doc("/a.pdf", text1));
+    mark("/a.pdf", "added unread");
+    held = false;
+    files.set("/a.pdf", identity(2));
+    const second = doc("/a.pdf", text2);
+    expect(await open(second, () => void mark("/a.pdf", "of the second"))).toEqual({ another: true, chat: [] });
+    disk.read = read;
+    expect(getMarks("/a.pdf").map((m) => m.text)).toEqual(["of the second"]);
+    expect(await replacedRecord("/a.pdf")).toMatchObject({ marks: 2 });
+    await restart();
+    await open(second);
+    expect(getMarks("/a.pdf").map((m) => m.text)).toEqual(["of the second"]);
+    await takeRecord((await replacedRecord("/a.pdf"))!, second);
+    expect(getMarks("/a.pdf").map((m) => m.text)).toContain("added unread");
+  });
+});
+
 describe("a document edited and moved while the app was closed", () => {
   const edited = text1.map((p, i) => (i === 1 ? { ...p, text: pages(5, 1)[0]!.text } : p));
   const moved = () => {

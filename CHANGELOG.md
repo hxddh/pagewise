@@ -10,7 +10,7 @@ The v61 round: what was right in the browser the checks run in is right in the r
 
 ### The page
 - **Pictures in a PDF are drawn on Linux.** In the installed 60.0.0 they were left blank. The same program is now started and looked at on every change.
-- **A highlight, a search hit and a cited passage never cover the words.** On Linux they lay over them and made them grey.
+- **A highlight, a search hit and a cited passage never cover the words.** On macOS and Linux they lay over them and made them grey.
 - The assistant's answer in the margin stands beside the page on Linux, and not on it. Strokes that went missing at the edges of a page drawn in pieces are there.
 - **A mark you pick keeps its colour,** with a blue outline around it. The row of actions over it, and the one over a selection, moves to the room beside the words of the line above.
 - **Find shows which match you are on as you type,** before the first Enter. Matches are in the system's accent colour; yellow on a page is always yours.

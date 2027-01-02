@@ -752,7 +752,8 @@ export function useWorkbench(): Workbench {
             if (earlyStoresPromise) {
               const resolved = await (earlyStoresPromise as Promise<PreflightStores>);
               messages = resolved.messages;
-              preloadedFindings = resolved.findings;
+              // Parked since, they are not this document's.
+              preloadedFindings = another ? null : resolved.findings;
             } else {
               try {
                 await loadDrafts(path, staged.identity);
