@@ -74,6 +74,24 @@ describe("the record panel", () => {
     vi.unstubAllGlobals();
   });
 
+  it("searching a long record draws no more of it than stood there, and clearing it starts again (62.0)", () => {
+    let see: (seen: object[]) => void = () => {};
+    vi.stubGlobal("IntersectionObserver", class { constructor(cb: typeof see) { see = cb; } observe() {} disconnect() {} });
+    for (let i = 1; i <= 90; i++) addFinding(PATH, { pages: [i], claim: `Claim number ${i} of ninety.`, stamp: "s" });
+    const { container } = view();
+    const count = () => container.querySelectorAll(".record-entry").length;
+    fireEvent.click(screen.getByLabelText("record.filterPlaceholder"));
+    const box = () => container.querySelector<HTMLInputElement>("input")!;
+    fireEvent.change(box(), { target: { value: "number 77 " } });
+    expect(count(), "what leaves is what was there").toBeLessThanOrEqual(25);
+    fireEvent.change(box(), { target: { value: "" } });
+    act(() => see([{ isIntersecting: true, rootBounds: { bottom: 1000 } }]));
+    expect(count()).toBe(90);
+    fireEvent.change(box(), { target: { value: "ninety" } });
+    expect(count()).toBe(24);
+    vi.unstubAllGlobals();
+  });
+
   it("shows a claim with the pages it came from, as controls", () => {
     addFinding(PATH, { pages: [4, 2], claim: "The trial ran eight weeks.", stamp: "s" });
     const { container } = view();
