@@ -14,6 +14,8 @@ import { answerOfStep } from "./stray-thinking";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
+import { compressPageRanges } from "./page-ranges";
+import { wholePages } from "./read-pages";
 import { NO_HISTORY, runActions, runHistory, type RunHistory } from "./run-actions";
 import type { Swept } from "./read-sweep";
 import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, noteReadOn, openingPages } from "./run-metadata";
@@ -244,7 +246,7 @@ export function checkCitationsOnce(
   const asked = typeof history === "string" ? { ...NO_HISTORY, question: history } : history;
   const { question } = asked;
   const actions = runActions(path, asked);
-  const { read } = actions;
+  const { read, whole } = actions;
   const searched: string[] = [];
   let actionNudged = false;
   /** The answer, while the model is asked whether something was to be done beside it (60.0): what it replies is no answer. */
@@ -314,7 +316,9 @@ export function checkCitationsOnce(
       if (some) {
         const { tokensToRead } = await import("./read-sweep");
         // What was read for another question was not read for this one.
-        noteReadOn({ tokens: tokensToRead(path, totalPages, new Set([...openingPages(), ...read]), question) });
+        const done = new Set([...openingPages(), ...whole]);
+        const identity = docCache.get(path)?.identity;
+        noteReadOn({ tokens: tokensToRead(path, totalPages, done, question), whole: compressPageRanges([...done]), ...(identity ? { identity } : {}) });
       }
     } else if (!asked.swept) noteCoverage(null);
     if (!citationsRepaired && answer.includes("〔")) {
@@ -335,6 +339,8 @@ export function checkCitationsOnce(
   return async (step) => {
     for (const result of step.toolResults ?? []) {
       for (const page of pagesOf(result)) read.add(page);
+      const { toolName, output, input } = result as { toolName?: string; output?: unknown; input?: unknown };
+      if (toolName === "read") for (const page of wholePages(output, input)) whole.add(page);
       inVain = foundNothing(result);
     }
     const heard = heardSteers();

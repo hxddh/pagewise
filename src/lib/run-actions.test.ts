@@ -31,13 +31,14 @@ const mark = (text: string, page = 1) => ({ id: "k", page, text, origin: "assist
 function runOf(...messages: UIMessage[]) {
   const queue = vi.fn();
   const step = checkCitationsOnce({ queue }, "/d.pdf", undefined, runHistory(messages));
-  const finish = () => createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[]; coverage?: object };
+  const finish = () => createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[]; coverage?: object; readOn?: { tokens: number; whole?: string } };
   return {
     say: (text: string) => step({ text }),
-    call: (toolName: string, output: object) => step({ toolCalls: [{ toolName }], toolResults: [{ toolName, output }] }),
+    call: (toolName: string, output: object, input: object = {}) => step({ toolCalls: [{ toolName }], toolResults: [{ toolName, output, input }] }),
     notes: () => queue.mock.calls.map((c) => c[0] as string).filter((n) => n.startsWith("Action check")),
     notDone: () => finish().notDone,
     coverage: () => finish().coverage,
+    readOn: () => finish().readOn,
   };
 }
 
@@ -177,6 +178,19 @@ describe("how much was read, under an answer that something is not there (60.0)"
     store.looked.clear();
     await run.say("文档没有规定违约金。〔—〕");
     expect(run.coverage()).toEqual({ read: 3, of: 4 });
+  });
+
+  it("a page read in part is still to be read by who reads them all (62.0)", async () => {
+    noteOpeningPages([1]);
+    const run = runOf(user("Is there a penalty?"));
+    await run.call("read", { pages: [{ page: 2, text: "the first half", complete: false }], next: { pages: "2", offset: 14 } });
+    await run.say("The document does not mention a penalty. 〔—〕");
+    expect(run.coverage()).toEqual({ read: 2, of: 4 });
+    expect(run.readOn()!.whole).toBe("1");
+    await run.call("read", { pages: [{ page: 2, text: "the rest" }, { page: 3, text: "all of it" }] }, { pages: "2-3", offset: 14 });
+    store.looked.clear();
+    await run.say("The document still does not mention a penalty. 〔—〕");
+    expect(run.readOn()!.whole).toBe("1, 3");
   });
 
   // 61.0: in other words, or with the mark after the full stop.

@@ -7,7 +7,8 @@ import { hasContentWords, inContext } from "./content-words";
 import { activeFindings, readerOwns } from "./finding-store";
 import { getMarks } from "./mark-store";
 import type { PageWiseMessageMetadata } from "./message-metadata";
-import { collectVisitedPages } from "./read-pages";
+import { READ_TOOL } from "./document-tool-names";
+import { collectVisitedPages, wholePages } from "./read-pages";
 import { tokenize } from "./ranked-search";
 import { getToolName, isToolUIPart } from "./tool-part";
 
@@ -92,6 +93,8 @@ function readersOwn(words: string): string {
 export function runActions(path: string | null, { question, before = "", resumed, doneBefore, doneAbout = "" }: RunHistory) {
   const done = new Set<AskedAction>();
   const read = new Set<number>(collectVisitedPages(resumed));
+  /** Of those, the ones read from end to end. */
+  const whole = new Set<number>(resumed.flatMap((part) => (isToolUIPart(part) && part.state === "output-available" && getToolName(part) === READ_TOOL ? wholePages(part.output, part.input) : [])));
   /** What the reader said last, and since then: whether anything was done, and what was tried and came to nothing. */
   let latest = "";
   /** The last of their words that name something to look for; a follow-up names none. */
@@ -139,6 +142,7 @@ export function runActions(path: string | null, { question, before = "", resumed
   const mayAsk = () => mayAskFor(latest, { again: doneBefore.size > 0, undo: marks().length + entries().length > 0 });
   return {
     read,
+    whole,
     hear,
     topic: () => topic,
     acted: () => acted,

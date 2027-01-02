@@ -497,7 +497,7 @@ export function useDocAgent(chatId: string | null = null) {
           !before.some((m) => m.id === last.id) &&
           last.parts.some((p) => p.type === "text" && p.text.trim() !== "");
         restored = failed || !answered;
-        return withReading(restored ? before : prev);
+        return restored ? withReading(before) : prev;
       });
       if (restored) putBackAtRef.current = Date.now();
       return restored;

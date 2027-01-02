@@ -55,6 +55,19 @@ export function collectVisitedPages(parts: UIMessage["parts"] | undefined): numb
   return [...set].sort((a, b) => a - b);
 }
 
+/**
+ * The pages a `read` returned from their first letter to their last (62.0): one cut at the budget, or gone on with from
+ * an offset, is as good as unread to who reads the whole document for a question.
+ */
+export function wholePages(output: unknown, input: unknown): number[] {
+  const pages = (output as { pages?: unknown } | undefined)?.pages;
+  const late = Number((input as { offset?: unknown } | undefined)?.offset ?? 0) > 0;
+  if (!Array.isArray(pages)) return [];
+  return (pages as Array<{ page?: unknown; text?: unknown; complete?: unknown }>).flatMap((p, i) =>
+    typeof p?.page === "number" && typeof p.text === "string" && p.text && p.complete !== false && !(late && i === 0) ? [p.page] : [],
+  );
+}
+
 /** The pages a compacted read summary names: "[Read page 3, …" or "[Read pages 1–2, 5, …". */
 export function pagesInSummary(summary: string): number[] {
   const m = /^\[Read pages? ([\d–\-, ]+?), \d+ chars/.exec(summary);

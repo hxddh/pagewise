@@ -273,8 +273,10 @@ export async function sweepDocument(path: string, totalPages: number, question: 
     await Promise.all(running);
     noteReadingOn(null);
   }
-  // What was read stays read, whether the reader stopped it or the answer after it fails.
-  noteStoppedAt(done.size > before ? kept() : null);
+  // What was read stays read, whether the reader stopped it or the answer after it fails: the answer put back then has all
+  // of it to be asked from, with no page left to read too.
+  const left = tokensToRead(path, totalPages, new Set([...done, ...unreadable]), question);
+  noteStoppedAt(done.size > before ? { coverage: { read: done.size, of: totalPages }, readOn: readOnOf({ pages: [...done], found }, left, identity) } : null);
   if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
   if (failure && done.size === before) throw failure;
   return { pages: [...done], kept: kept(), hint: hintFor({ done, found, totalPages, so, contextTokens: role.capabilities.contextTokens }) };

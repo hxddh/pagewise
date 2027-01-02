@@ -135,9 +135,25 @@ describe("every page read for one question (62.0)", () => {
     expect(store.asked.length).toBeLessThan(20);
   });
 
-  it("an answer that had read no page has read none, and not page 0", () => {
-    const answer = { id: "a", role: "assistant", parts: [], metadata: { openingPages: [1], readOn: { tokens: 9 } } } as unknown as PageWiseUIMessage;
-    expect(readSoFar(answer, "id1").pages).toEqual([1]);
+  it("an answer has read what it read from end to end, and never page 0", () => {
+    const so = (readOn: object) => readSoFar({ id: "a", role: "assistant", parts: [], metadata: { openingPages: [1], readOn } } as unknown as PageWiseUIMessage, "id1").pages;
+    expect(so({ tokens: 9, whole: "1, 4-5", identity: "id1" })).toEqual([1, 4, 5]);
+    expect(so({ tokens: 9, whole: "", identity: "id1" })).toEqual([]);
+    expect(so({ tokens: 9, whole: "1", identity: "id2" })).toEqual([]);
+  });
+
+  it("all read, and the answer after it failed: what was found is asked from again, and no page is read twice", async () => {
+    store.pages = store.pages.slice(0, 3);
+    store.pages[1]!.text += " No assignment without consent.";
+    store.reply = (prompt) => (prompt.includes("No assignment") ? "p2: No assignment without consent" : "NONE");
+    expect((await sweepDocument("/a.pdf", 3, "q", NOTHING)).kept).toEqual({ coverage: { read: 3, of: 3, asked: true } });
+    const at = takeStoppedAt()!;
+    expect(at.coverage).toEqual({ read: 3, of: 3 });
+    expect(at.readOn).toMatchObject({ tokens: 0, pages: "1-3", found: [{ page: 2 }] });
+    store.asked = [];
+    const so = readSoFar({ id: "a", role: "assistant", parts: [], metadata: at } as unknown as PageWiseUIMessage, "id1");
+    expect((await sweepDocument("/a.pdf", 3, "q", so)).hint).toContain("p2: No assignment without consent");
+    expect(store.asked).toEqual([]);
   });
 
   it("a page longer than a part is read in pieces, and read when all of them are", async () => {

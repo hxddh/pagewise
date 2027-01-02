@@ -4,7 +4,6 @@
  */
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
 import { compressPageRanges } from "./page-ranges";
-import { collectVisitedPages } from "./read-pages";
 
 /** A passage that bears on the question, in the page's own words; none where the model's were not on the page. */
 export interface FoundPassage {
@@ -24,6 +23,8 @@ export interface ReadSoFar {
 export interface ReadOn {
   /** About what the pages left cost to read. */
   tokens: number;
+  /** The pages the answer itself had read from end to end, as ranges. */
+  whole?: string;
   /** The pages read for this question, as ranges, and what they had; absent before any reading on. */
   pages?: string;
   found?: FoundPassage[];
@@ -43,11 +44,10 @@ function pagesIn(ranges: string): number[] {
 
 /** What `answer` had read for its question; of another file, nothing. */
 export function readSoFar(answer: PageWiseUIMessage | undefined, identity: string | undefined): ReadSoFar {
-  const meta = answer?.metadata;
-  const kept = meta?.readOn;
-  if (!answer || (kept?.pages && kept.identity !== identity)) return { pages: [], found: [], said: "" };
+  const kept = answer?.metadata?.readOn;
+  if (!answer || ((kept?.pages || kept?.whole) && kept.identity !== identity)) return { pages: [], found: [], said: "" };
   return {
-    pages: [...new Set([...collectVisitedPages(answer.parts), ...(meta?.openingPages ?? []), ...pagesIn(kept?.pages ?? "")])].sort((a, b) => a - b),
+    pages: [...new Set([...pagesIn(kept?.whole ?? ""), ...pagesIn(kept?.pages ?? "")])].sort((a, b) => a - b),
     found: kept?.found ?? [],
     said: answer.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n").trim().slice(0, SAID_CHARS),
   };
